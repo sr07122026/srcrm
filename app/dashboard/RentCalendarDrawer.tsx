@@ -1,12 +1,7 @@
 'use client'
 
-import { useState, useEffect, useMemo, useRef } from 'react'
-import {
-  X, ChevronLeft, ChevronRight, Calendar as CalendarIcon,
-  Clock, AlertTriangle, CheckCircle2, Bookmark
-} from 'lucide-react'
-
-type Scale = 'day' | 'week' | 'month'
+import { useState, useEffect, useMemo } from 'react'
+import { X, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Clock, AlertTriangle, CheckCircle2, Ticket, Package } from 'lucide-react'
 
 export interface CalendarProduct {
   id: string
@@ -25,16 +20,7 @@ export interface CalendarRental {
   start_time: string
   end_time: string
   total_amount: number
-  tariff_type?: 'minute' | 'hour' | 'day'
-  bundle_id?: string | null
-  bundle_quantity?: number | null
-  base_amount?: number
-  services_amount?: number
-  discount_amount?: number
-  markup_amount?: number
-  overdue_amount?: number
-  rental_items: { product_id: string; quantity: number; applied_rate?: number }[]
-  rental_services?: { service_id: string; quantity: number; price: number }[]
+  rental_items: { product_id: string; quantity: number }[]
 }
 
 interface Props {
@@ -47,67 +33,31 @@ interface Props {
   onOpenRental?: (rental: CalendarRental) => void
 }
 
-const LEFT_COL_W = 160
-const ROW_H = 80
-const HEADER_H = 48
-const SCALE_PX = { day: 70, week: 180, month: 50 }
-const MONTH_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
-const DAY_SHORT = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
-
-function getViewRange(baseDate: Date, scale: Scale) {
-  const start = new Date(baseDate); start.setHours(0, 0, 0, 0)
-  if (scale === 'week') {
-    const day = start.getDay()
-    start.setDate(start.getDate() + (day === 0 ? -6 : 1 - day))
-  } else if (scale === 'month') {
-    start.setDate(1)
-  }
-  const end = new Date(start)
-  if (scale === 'day') end.setDate(end.getDate() + 1)
-  else if (scale === 'week') end.setDate(end.getDate() + 7)
-  else end.setMonth(end.getMonth() + 1)
-  return { start, end }
-}
-
-function buildCells(start: Date, end: Date, scale: Scale) {
-  const cells: { label: string; sub?: string; startMs: number; endMs: number }[] = []
-  const cur = new Date(start)
-  while (cur < end) {
-    const startMs = cur.getTime()
-    let label = '', sub: string | undefined
-    if (scale === 'day') {
-      label = cur.getHours().toString().padStart(2, '0') + ':00'
-      cur.setHours(cur.getHours() + 1)
-    } else {
-      label = scale === 'week' ? `${DAY_SHORT[cur.getDay()]} ${cur.getDate()}` : String(cur.getDate())
-      if (scale === 'month') sub = MONTH_SHORT[cur.getMonth()]
-      cur.setDate(cur.getDate() + 1)
-    }
-    cells.push({ label, sub, startMs, endMs: cur.getTime() })
-  }
-  return cells
-}
-
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
-const fmtDayMonth = (iso: string) => new Date(iso).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })
-const fmtTooltipTime = (iso: string, scale: Scale) => scale === 'day' ? fmtTime(iso) : `${fmtDayMonth(iso)} ${fmtTime(iso)}`
+const fmtDate = (date: Date) => date.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })
 
 const statusClasses = (status: string) => {
   switch (status) {
-    case 'overdue': return 'bg-red-500 border-red-600'
-    case 'booked': return 'bg-slate-400 border-slate-500'
-    case 'completed': return 'bg-emerald-500 border-emerald-600'
-    default: return 'bg-blue-500 border-blue-600'
+    case 'overdue': return 'bg-red-50 text-red-700 border-red-200'
+    case 'booked': return 'bg-slate-50 text-slate-700 border-slate-200'
+    case 'completed': return 'bg-emerald-50 text-emerald-700 border-emerald-200'
+    default: return 'bg-blue-50 text-blue-700 border-blue-200'
+  }
+}
+
+const statusIcons = (status: string) => {
+  switch (status) {
+    case 'overdue': return <AlertTriangle size={14} className="text-red-500" />
+    case 'booked': return <Ticket size={14} className="text-slate-500" />
+    case 'completed': return <CheckCircle2 size={14} className="text-emerald-500" />
+    default: return <Clock size={14} className="text-blue-500" />
   }
 }
 
 export default function RentCalendarDrawer({
   isOpen, onClose, products, rentals, now, onCreateRental, onOpenRental,
 }: Props) {
-  const [scale, setScale] = useState<Scale>('day')
   const [viewDate, setViewDate] = useState<Date>(() => new Date())
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const hasAutoScrolled = useRef(false)
 
   useEffect(() => {
     if (!isOpen) return
@@ -120,178 +70,123 @@ export default function RentCalendarDrawer({
     }
   }, [isOpen, onClose])
 
-  useEffect(() => { if (!isOpen) hasAutoScrolled.current = false }, [isOpen])
-
-  const { viewStart, viewEnd, totalMs, cells, cellPx } = useMemo(() => {
-    const { start, end } = getViewRange(viewDate, scale)
-    return { viewStart: start, viewEnd: end, totalMs: end.getTime() - start.getTime(), cells: buildCells(start, end, scale), cellPx: SCALE_PX[scale] }
-  }, [viewDate, scale])
-
-  const totalWidth = cells.length * cellPx
-
   const navigate = (dir: -1 | 1) => {
     const d = new Date(viewDate)
-    if (scale === 'day') d.setDate(d.getDate() + dir)
-    else if (scale === 'week') d.setDate(d.getDate() + 7 * dir)
-    else d.setMonth(d.getMonth() + dir)
-    setViewDate(d); hasAutoScrolled.current = false
-  }
-  const goToday = () => { setViewDate(new Date()); hasAutoScrolled.current = false }
-
-  useEffect(() => {
-    if (!isOpen || scale !== 'day' || hasAutoScrolled.current) return
-    requestAnimationFrame(() => {
-      const c = scrollRef.current; if (!c) return
-      const pct = (Date.now() - viewStart.getTime()) / totalMs
-      if (pct < 0 || pct > 1) return
-      c.scrollLeft = Math.max(0, LEFT_COL_W + pct * totalWidth - (c.clientWidth - LEFT_COL_W) / 2)
-      hasAutoScrolled.current = true
-    })
-  }, [isOpen, scale, viewStart, totalMs, totalWidth])
-
-  const nowLeftPct = useMemo(() => {
-    const t = now.getTime()
-    if (t < viewStart.getTime() || t > viewEnd.getTime()) return null
-    return ((t - viewStart.getTime()) / totalMs) * 100
-  }, [now, viewStart, viewEnd, totalMs])
-
-  const getBlockStyle = (r: CalendarRental) => {
-    const s = Math.max(new Date(r.start_time).getTime(), viewStart.getTime())
-    const e = Math.min(new Date(r.end_time).getTime(), viewEnd.getTime())
-    if (e <= s) return null
-    return { left: `${((s - viewStart.getTime()) / totalMs) * 100}%`, width: `${((e - s) / totalMs) * 100}%` }
+    d.setDate(d.getDate() + dir)
+    setViewDate(d)
   }
 
-  const handleEmptyClick = (e: React.MouseEvent<HTMLDivElement>, productId: string) => {
-    if (!onCreateRental) return
-    const rect = e.currentTarget.getBoundingClientRect()
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-    const clickMs = viewStart.getTime() + ratio * totalMs
-    let rounded: number
-    if (scale === 'day') { const half = 30 * 60 * 1000; rounded = Math.round(clickMs / half) * half }
-    else { const d = new Date(clickMs); d.setHours(0, 0, 0, 0); rounded = d.getTime() }
-    onCreateRental(productId, new Date(rounded).toISOString())
-  }
+  const goToday = () => setViewDate(new Date())
+
+  // Фильтруем аренды, которые пересекаются с выбранным днем
+  const dayStart = new Date(viewDate); dayStart.setHours(0, 0, 0, 0)
+  const dayEnd = new Date(viewDate); dayEnd.setHours(23, 59, 59, 999)
+
+  const dayRentals = rentals.filter(r => {
+    if (r.status === 'cancelled') return false
+    const rStart = new Date(r.start_time).getTime()
+    const rEnd = new Date(r.end_time).getTime()
+    return rStart <= dayEnd.getTime() && rEnd >= dayStart.getTime()
+  })
 
   if (!isOpen) return null
-
-  const periodLabel =
-    scale === 'day' ? viewStart.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' }) :
-      scale === 'week' ? `${viewStart.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })} — ${new Date(viewEnd.getTime() - 1).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })}` :
-        viewStart.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })
 
   return (
     <>
       <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-50" onClick={onClose} />
-      <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[92%] lg:w-[85%] bg-white shadow-2xl flex flex-col">
-        <div className="px-4 sm:px-6 py-3 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+
+      <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-[500px] bg-gray-50 shadow-2xl flex flex-col">
+        {/* Шапка */}
+        <div className="px-4 py-4 bg-white border-b border-gray-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center shrink-0"><CalendarIcon className="text-blue-600" size={20} /></div>
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-gray-900 truncate">Календарь загруженности</h2>
-              <p className="text-xs text-gray-500 truncate">Клик по свободному времени — создать аренду</p>
+            <div className="w-10 h-10 bg-blue-100 rounded-xl flex items-center justify-center shrink-0">
+              <CalendarIcon className="text-blue-600" size={20} />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">Календарь</h2>
+              <p className="text-xs text-gray-500">Загруженность по дням</p>
             </div>
           </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex bg-gray-100 rounded-lg p-1">
-              {(['day', 'week', 'month'] as Scale[]).map(s => (
-                <button key={s} onClick={() => { setScale(s); hasAutoScrolled.current = false }} className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-md transition ${scale === s ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
-                  {s === 'day' ? 'День' : s === 'week' ? 'Неделя' : 'Месяц'}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center bg-gray-100 rounded-lg p-1">
-              <button onClick={() => navigate(-1)} className="p-1.5 text-gray-500 hover:text-gray-900 hover:bg-white rounded transition"><ChevronLeft size={16} /></button>
-              <button onClick={goToday} className="px-2.5 sm:px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-white rounded transition">Сегодня</button>
-              <button onClick={() => navigate(1)} className="p-1.5 text-gray-500 hover:text-gray-900 hover:bg-white rounded transition"><ChevronRight size={16} /></button>
-            </div>
-            <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition"><X size={20} /></button>
-          </div>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition">
+            <X size={20} />
+          </button>
         </div>
 
-        <div className="px-4 sm:px-6 py-2 border-b border-gray-100 bg-gray-50/60 flex items-center justify-between gap-4 flex-wrap">
-          <span className="text-sm font-medium text-gray-700">{periodLabel}</span>
-          <div className="flex items-center gap-3 text-[11px] text-gray-500">
-            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-blue-500"></span> В работе</span>
-            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-red-500"></span> Просрочен</span>
-            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-slate-400"></span> Бронь</span>
-            <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span> Завершён</span>
-          </div>
+        {/* Навигация по датам */}
+        <div className="px-4 py-3 bg-white border-b border-gray-200 flex items-center justify-between shrink-0">
+          <button onClick={() => navigate(-1)} className="p-2 text-gray-500 hover:bg-gray-100 rounded-lg"><ChevronLeft size={20} /></button>
+          <button onClick={goToday} className="font-semibold text-gray-900 capitalize">{fmtDate(viewDate)}</button>
+          <button onClick={() => navigate(1)} className="p-2 text-gray-500 hover:bg-gray-100 rounded-lg"><ChevronRight size={20} /></button>
         </div>
 
-        <div ref={scrollRef} className="flex-1 overflow-auto bg-gray-50/30">
-          <div style={{ minWidth: LEFT_COL_W + totalWidth }}>
-            <div className="flex sticky top-0 bg-white z-20 border-b border-gray-200" style={{ height: HEADER_H }}>
-              <div className="shrink-0 sticky left-0 z-30 bg-gray-50 border-r border-gray-200 flex items-center px-3" style={{ width: LEFT_COL_W }}>
-                <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Позиции</span>
-              </div>
-              {cells.map((cell, i) => (
-                <div key={i} style={{ width: cellPx }} className="shrink-0 border-r border-gray-100 flex flex-col items-center justify-center">
-                  <span className="text-xs font-semibold text-gray-700">{cell.label}</span>
-                  {cell.sub && <span className="text-[10px] text-gray-400">{cell.sub}</span>}
-                </div>
-              ))}
-            </div>
+        {/* Список позиций и аренд */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-6">
+          {products.length === 0 && (
+            <div className="text-center text-gray-500 text-sm mt-10">Нет позиций для отображения.</div>
+          )}
 
-            {products.length === 0 && <div className="p-10 text-center text-gray-500 text-sm">Нет позиций. Добавьте их, чтобы увидеть календарь.</div>}
-
-            {products.map(product => {
-              const productRentals = rentals.filter(r => r.status !== 'cancelled' && r.rental_items.some(ri => ri.product_id === product.id))
-              return (
-                <div key={product.id} className="flex border-b border-gray-100" style={{ height: ROW_H }}>
-                  <div className="shrink-0 sticky left-0 z-10 bg-gray-50 border-r border-gray-200 flex items-center px-3" style={{ width: LEFT_COL_W }}>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-gray-900 truncate">{product.name}</div>
-                        <div className="text-[11px] text-gray-500 truncate">{product.sku || '—'}</div>
-                      </div>
-                    </div>
+          {products.map(product => {
+            const productRentals = dayRentals.filter(r => r.rental_items.some(ri => ri.product_id === product.id))
+            
+            return (
+              <div key={product.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                {/* Заголовок позиции */}
+                <div className="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Package size={16} className="text-gray-400" />
+                    <span className="font-bold text-gray-900">{product.name}</span>
                   </div>
-                  <div className="relative cursor-pointer hover:bg-blue-50/30 transition-colors" style={{ width: totalWidth }} onClick={(e) => handleEmptyClick(e, product.id)}>
-                    <div className="absolute inset-0 flex pointer-events-none">
-                      {cells.map((_, i) => <div key={i} style={{ width: cellPx }} className="border-r border-gray-100 h-full shrink-0" />)}
-                    </div>
-                    {productRentals.map(rental => {
-                      const style = getBlockStyle(rental); if (!style) return null
+                  <span className="text-xs font-medium text-gray-500 bg-white px-2 py-1 rounded-md border border-gray-200">{product.total_quantity} шт.</span>
+                </div>
+
+                {/* Аренды на этот день */}
+                <div className="p-3 space-y-2">
+                  {productRentals.length === 0 ? (
+                    <button 
+                      onClick={() => onCreateRental?.(product.id, dayStart.toISOString())}
+                      className="w-full py-3 border-2 border-dashed border-gray-200 rounded-xl text-sm font-medium text-gray-400 hover:text-blue-600 hover:border-blue-300 hover:bg-blue-50 transition flex items-center justify-center gap-2"
+                    >
+                      + Свободно (создать аренду)
+                    </button>
+                  ) : (
+                    productRentals.map(rental => {
                       const item = rental.rental_items.find(ri => ri.product_id === product.id)
-                      const cls = statusClasses(rental.status)
-                      const blockWidthPx = parseFloat(style.width) / 100 * totalWidth
-                      const showDate = scale !== 'day' && blockWidthPx > 70
                       return (
-                        <div key={rental.id} style={style} onClick={(e) => { e.stopPropagation(); onOpenRental?.(rental) }} className={`absolute top-2 bottom-2 ${cls} border rounded-lg text-white shadow-sm cursor-pointer hover:brightness-110 hover:shadow-md transition group/block`}>
-                          <div className="h-full overflow-hidden px-2 py-1.5">
-                            <div className="text-[11px] font-bold truncate">#{rental.rental_number} · {rental.customer_name}</div>
-                            <div className="text-[10px] opacity-90 truncate">
-                              {showDate
-                                ? <>{fmtDayMonth(rental.start_time)} {fmtTime(rental.start_time)}–{fmtDayMonth(rental.end_time) === fmtDayMonth(rental.start_time) ? fmtTime(rental.end_time) : fmtDayMonth(rental.end_time) + ' ' + fmtTime(rental.end_time)}</>
-                                : <>{item?.quantity || 1} шт · {rental.total_amount.toFixed(2)}</>}
+                        <div 
+                          key={rental.id} 
+                          onClick={() => onOpenRental?.(rental)}
+                          className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer hover:shadow-md transition ${statusClasses(rental.status)}`}
+                        >
+                          <div className="flex flex-col">
+                            <div className="flex items-center gap-2 font-bold text-sm mb-1">
+                              {statusIcons(rental.status)} #{rental.rental_number} · {rental.customer_name}
+                            </div>
+                            <div className="text-xs opacity-80 flex items-center gap-1">
+                              <Clock size={12} /> {fmtTime(rental.start_time)} — {fmtTime(rental.end_time)}
                             </div>
                           </div>
-                          <div className="hidden group-hover/block:block absolute z-40 left-1/2 -translate-x-1/2 bottom-full mb-2 w-56 p-3 bg-gray-900 text-white text-xs rounded-lg shadow-2xl pointer-events-none">
-                            <div className="font-semibold mb-1 flex items-center gap-1">
-                              {rental.status === 'overdue' ? <AlertTriangle size={12} className="text-red-400" /> : rental.status === 'booked' ? <Bookmark size={12} className="text-slate-300" /> : rental.status === 'completed' ? <CheckCircle2 size={12} className="text-emerald-400" /> : <Clock size={12} className="text-blue-400" />}
-                              Заказ #{rental.rental_number}
-                            </div>
-                            <div className="opacity-90 mb-1">{rental.customer_name}</div>
-                            <div className="opacity-70 mb-1">{rental.customer_phone}</div>
-                            <div className="opacity-80 mb-2 flex items-center gap-1"><Clock size={11} />{fmtTooltipTime(rental.start_time, scale)} — {fmtTooltipTime(rental.end_time, scale)}</div>
-                            <div className="font-bold">{rental.total_amount.toFixed(2)}</div>
-                            <div className="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-l-4 border-r-4 border-t-4 border-transparent border-t-gray-900" />
+                          <div className="text-right">
+                            <div className="font-bold text-sm">{item?.quantity} шт.</div>
+                            <div className="text-[10px] opacity-80">{rental.total_amount.toFixed(2)}</div>
                           </div>
                         </div>
                       )
-                    })}
-                    {nowLeftPct !== null && (
-                      <div className="absolute top-0 bottom-0 w-px bg-red-500 z-20 pointer-events-none" style={{ left: `${nowLeftPct}%` }}>
-                        <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-red-500 rounded-full shadow" />
-                      </div>
-                    )}
-                  </div>
+                    })
+                  )}
+                  
+                  {/* Если есть и аренды, и свободное место, показываем кнопку создания */}
+                  {productRentals.length > 0 && (
+                     <button 
+                      onClick={() => onCreateRental?.(product.id, dayStart.toISOString())}
+                      className="w-full py-2 text-xs font-medium text-gray-400 hover:text-blue-600 transition"
+                    >
+                      + Добавить ещё
+                    </button>
+                  )}
                 </div>
-              )
-            })}
-          </div>
+              </div>
+            )
+          })}
         </div>
       </div>
     </>
