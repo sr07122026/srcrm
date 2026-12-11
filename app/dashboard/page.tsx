@@ -4,10 +4,9 @@ import { useState, useEffect, useMemo } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { useRouter } from 'next/navigation'
 import {
-  Box, Plus, Clock, AlertTriangle, Play, MapPin,
-  LogOut, Menu, X, Bell, ChevronRight, CheckCircle2, FileText, Tag,
-  Crown, Calendar as CalendarIcon, Percent, Trash2, Ticket, TrendingUp,
-  Pencil, AlertOctagon, Settings as SettingsIcon, Save, Search, Users, Phone, Send, ShoppingBag, Package, Layers, Briefcase, BarChart3, Wallet, Coins
+  Box, Plus, Clock, AlertTriangle, Play, LogOut, Menu, X, Bell, ChevronRight, CheckCircle2, FileText, Tag, 
+  Crown, Calendar as CalendarIcon, Percent, Trash2, Ticket, TrendingUp, Pencil, AlertOctagon, Settings as SettingsIcon, 
+  Save, Search, Users, Phone, Send, ShoppingBag, Package, Layers, Briefcase, BarChart3, Wallet, Coins, MapPin, Calculator
 } from 'lucide-react'
 import RentCalendarDrawer from './RentCalendarDrawer'
 import { useNowSec } from './useNow'
@@ -41,6 +40,7 @@ const TAB_LABELS: Record<Tab, string> = {
 interface Profile { id: string; email: string; plan: string; currency: Currency; timezone: string; full_name: string | null; phone: string | null }
 interface Client { id: string; name: string; phone: string | null; telegram: string | null; notes: string | null }
 interface Tariff { id: string; name: string; price_per_minute: number | null; price_per_hour: number | null; price_per_day: number | null; overdue_rate_per_minute: number | null }
+interface TariffPackage { id: string; tariff_id: string; type: 'hour' | 'day'; duration: number; price: number }
 interface Product { id: string; name: string; sku: string; total_quantity: number; tariff_id: string | null; status: ProductStatus; tariff?: Tariff }
 interface Adjustment { id: string; name: string; kind: AdjustKind; type: 'percent' | 'fixed'; value: number; is_active: boolean }
 interface Service { id: string; name: string; price: number }
@@ -59,13 +59,13 @@ interface Rental {
   status: string; start_time: string; end_time: string; payment_date: string | null; created_at?: string; tariff_type: TariffType;
   bundle_id: string | null; bundle_quantity: number | null;
   duration_units: number; base_amount: number; services_amount?: number;
-  discount_amount: number; markup_amount: number; overdue_amount: number; total_amount: number;
+  discount_amount: number; markup_amount: number; overdue_amount: number; total_amount: number; 
   rental_items: RentalItem[]; rental_services?: RentalService[];
 }
 
 const PLAN_LIMITS = {
   free: { name: 'Базовый', price: 20, locations: 3, staff: 3, clients: 3000, products: 3000 },
-  pro: { name: 'Про', price: 40, locations: 10, staff: 30, clients: 30000, products: 30000 },
+  pro:  { name: 'Про',     price: 40, locations: 10, staff: 30, clients: 30000, products: 30000 },
 } as const
 
 const CURRENCIES: { value: Currency; label: string; symbol: string }[] = [
@@ -88,6 +88,7 @@ const TIMEZONES: { value: string; label: string }[] = [
 
 export default function RentalCRM() {
   const router = useRouter()
+  const now = useNowSec()
 
   const [session, setSession] = useState<any>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -96,6 +97,7 @@ export default function RentalCRM() {
   const [searchQuery, setSearchQuery] = useState('')
 
   const [tariffs, setTariffs] = useState<Tariff[]>([])
+  const [tariffPackages, setTariffPackages] = useState<TariffPackage[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [adjustments, setAdjustments] = useState<Adjustment[]>([])
   const [services, setServices] = useState<Service[]>([])
@@ -107,10 +109,10 @@ export default function RentalCRM() {
   const [staff, setStaff] = useState<Staff[]>([])
   const [locationsAvailable, setLocationsAvailable] = useState(true)
   const [staffAvailable, setStaffAvailable] = useState(true)
-
-  const now = useNowSec()
+  
   const [loading, setLoading] = useState(true)
 
+  // Модалки
   const [isTariffModalOpen, setIsTariffModalOpen] = useState(false)
   const [isProductModalOpen, setIsProductModalOpen] = useState(false)
   const [isRentalModalOpen, setIsRentalModalOpen] = useState(false)
@@ -122,6 +124,7 @@ export default function RentalCRM() {
   const [isProModalOpen, setIsProModalOpen] = useState(false)
   const [isCalendarOpen, setIsCalendarOpen] = useState(false)
 
+  // Редактирование
   const [editingTariff, setEditingTariff] = useState<Tariff | null>(null)
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [editingAdjustment, setEditingAdjustment] = useState<Adjustment | null>(null)
@@ -130,26 +133,27 @@ export default function RentalCRM() {
   const [editingBundle, setEditingBundle] = useState<Bundle | null>(null)
   const [editingService, setEditingService] = useState<Service | null>(null)
 
+  // Формы
   const [tariffForm, setTariffForm] = useState<Partial<Tariff>>({})
   const [productForm, setProductForm] = useState<Partial<Product>>({})
   const [adjustmentForm, setAdjustmentForm] = useState<{ name: string; kind: AdjustKind; type: 'percent' | 'fixed'; value: string }>({ name: '', kind: 'discount', type: 'percent', value: '' })
   const [clientForm, setClientForm] = useState({ name: '', phone: '', telegram: '', notes: '' })
   const [serviceForm, setServiceForm] = useState({ name: '', price: '' })
   const [bundleForm, setBundleForm] = useState({ name: '', price: '', notes: '', items: [{ product_id: '', quantity: 1 }] as FormItem[] })
-
+  
   const [rentalForm, setRentalForm] = useState({
     type: 'products' as 'products' | 'bundle',
     bundle_id: '', bundle_quantity: 1,
     client_id: '', customer_name: '', customer_phone: '', start_time: '', end_time: '', tariff_type: 'hour' as TariffType,
-    items: [{ product_id: '', quantity: 1 }] as FormItem[],
+    items: [{ product_id: '', quantity: 1 }] as FormItem[], 
     appliedServices: [{ service_id: '', quantity: 1 }] as FormService[],
-    discount_id: '', markup_id: ''
+    discount_id: '', markup_id: '',
+    deposit_note: '',
   })
-  const [manualOverdueAmount, setManualOverdueAmount] = useState<string>('')
 
+  const [manualOverdueAmount, setManualOverdueAmount] = useState<string>('')
   const [settingsForm, setSettingsForm] = useState<{ currency: Currency; timezone: string; full_name: string; phone: string }>({ currency: 'BYN', timezone: 'Europe/Minsk', full_name: '', phone: '' })
   const [isSavingSettings, setIsSavingSettings] = useState(false)
-
 
   useEffect(() => { setSearchQuery('') }, [activeTab])
 
@@ -167,9 +171,10 @@ export default function RentalCRM() {
 
   const loadData = async (userId: string) => {
     setLoading(true)
-    const [pRes, tRes, prRes, adjRes, srvRes, rRes, cRes, bRes, biRes, locRes, stfRes] = await Promise.all([
+    const [pRes, tRes, tpRes, prRes, adjRes, srvRes, rRes, cRes, bRes, biRes, locRes, stfRes] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).single(),
       supabase.from('tariffs').select('*').order('created_at', { ascending: false }),
+      supabase.from('tariff_packages').select('*'),
       supabase.from('products').select('*, tariff:tariffs(*)').order('created_at', { ascending: false }),
       supabase.from('discounts').select('*').order('created_at', { ascending: false }),
       supabase.from('services').select('*').order('created_at', { ascending: false }),
@@ -185,6 +190,7 @@ export default function RentalCRM() {
       setSettingsForm({ currency: (pRes.data.currency || 'BYN') as Currency, timezone: pRes.data.timezone || 'Europe/Minsk', full_name: pRes.data.full_name || '', phone: pRes.data.phone || '' })
     }
     if (tRes.data) setTariffs(tRes.data)
+    if (tpRes.data) setTariffPackages(tpRes.data as TariffPackage[])
     if (prRes.data) setProducts(prRes.data)
     if (adjRes.data) setAdjustments(adjRes.data)
     if (srvRes.data) setServices(srvRes.data)
@@ -192,6 +198,7 @@ export default function RentalCRM() {
     if (cRes.data) setClients(cRes.data as Client[])
     if (bRes.data) setBundles(bRes.data as Bundle[])
     if (biRes.data) setBundleItems(biRes.data as BundleItem[])
+    
     if (locRes.error) setLocationsAvailable(false)
     else if (locRes.data) { setLocationsAvailable(true); setLocations(locRes.data as Location[]) }
     if (stfRes.error) setStaffAvailable(false)
@@ -255,7 +262,7 @@ export default function RentalCRM() {
   const openEditTariff = (t: Tariff) => { setEditingTariff(t); setTariffForm({ name: t.name, price_per_minute: t.price_per_minute, price_per_hour: t.price_per_hour, price_per_day: t.price_per_day, overdue_rate_per_minute: t.overdue_rate_per_minute }); setIsTariffModalOpen(true) }
   const openNewAdjustment = () => { setEditingAdjustment(null); setAdjustmentForm({ name: '', kind: 'discount', type: 'percent', value: '' }); setIsAdjustmentModalOpen(true) }
   const openEditAdjustment = (a: Adjustment) => { setEditingAdjustment(a); setAdjustmentForm({ name: a.name, kind: a.kind, type: a.type, value: String(a.value) }); setIsAdjustmentModalOpen(true) }
-
+  
   const openNewClient = () => { if (atClientLimit) return setIsProModalOpen(true); setEditingClient(null); setClientForm({ name: '', phone: '', telegram: '', notes: '' }); setIsClientModalOpen(true) }
   const openEditClient = (c: Client) => { setEditingClient(c); setClientForm({ name: c.name, phone: c.phone || '', telegram: c.telegram || '', notes: c.notes || '' }); setIsClientModalOpen(true) }
 
@@ -269,28 +276,29 @@ export default function RentalCRM() {
 
   const openNewService = () => { setEditingService(null); setServiceForm({ name: '', price: '' }); setIsServiceModalOpen(true) }
   const openEditService = (s: Service) => { setEditingService(s); setServiceForm({ name: s.name, price: String(s.price) }); setIsServiceModalOpen(true) }
-
+  
   const openNewRental = (presetClientId?: string) => {
     const nowIso = new Date().toISOString().slice(0, 16); const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 16)
     setEditingRental(null)
     const presetClient = presetClientId ? clients.find(c => c.id === presetClientId) : null
-    setRentalForm({
+    setRentalForm({ 
       type: 'products',
       bundle_id: '', bundle_quantity: 1,
-      client_id: presetClientId || '',
-      customer_name: presetClient?.name || '',
-      customer_phone: presetClient?.phone || '',
-      start_time: nowIso,
-      end_time: tomorrow,
-      tariff_type: 'hour',
-      items: [{ product_id: '', quantity: 1 }],
+      client_id: presetClientId || '', 
+      customer_name: presetClient?.name || '', 
+      customer_phone: presetClient?.phone || '', 
+      start_time: nowIso, 
+      end_time: tomorrow, 
+      tariff_type: 'hour', 
+      items: [{ product_id: '', quantity: 1 }], 
       appliedServices: [{ service_id: '', quantity: 1 }],
-      discount_id: '',
-      markup_id: ''
+      discount_id: '', 
+      markup_id: '',
+      deposit_note: '',
     })
     setIsRentalModalOpen(true)
   }
-
+  
   const openEditRental = (r: Rental) => {
     setEditingRental(r)
     const isBundle = !!r.bundle_id
@@ -305,6 +313,7 @@ export default function RentalCRM() {
       tariff_type: r.tariff_type, items: formItems.length > 0 ? formItems : [{ product_id: '', quantity: 1 }],
       appliedServices: formServices.length > 0 ? formServices : [{ service_id: '', quantity: 1 }],
       discount_id: (r as any).discount_id || '', markup_id: (r as any).markup_id || '',
+      deposit_note: '',
     })
     setIsRentalModalOpen(true)
   }
@@ -391,7 +400,7 @@ export default function RentalCRM() {
   const handleSaveBundle = async () => {
     if (!session?.user || !bundleForm.name.trim()) return alert('Введите название комплекта')
     const validItems = bundleForm.items.filter(i => i.product_id)
-    if (validItems.length === 0) return alert('Добавьте хотя бы один инвентарь')
+    if (validItems.length === 0) return alert('Добавьте хотя бы одну позицию')
     const price = Number(bundleForm.price)
     if (!price || price < 0) return alert('Введите цену комплекта')
 
@@ -445,7 +454,7 @@ export default function RentalCRM() {
   const handleDeleteProduct = async (p: Product) => {
     if (!session?.user) return
     if (rentals.some(r => ['active', 'booked'].includes(r.status) && r.rental_items?.some(i => i.product_id === p.id))) return alert('Нельзя удалить: в аренде/брони')
-    if (bundleItems.some(bi => bi.product_id === p.id)) return alert('Нельзя удалить: инвентарь входит в комплект')
+    if (bundleItems.some(bi => bi.product_id === p.id)) return alert('Нельзя удалить: позиция входит в комплект')
     if (!confirm(`Удалить "${p.name}"?`)) return
     const { error } = await supabase.from('products').delete().eq('id', p.id)
     if (error) { alert('Ошибка: ' + error.message); return }
@@ -466,8 +475,7 @@ export default function RentalCRM() {
     if (!session?.user || !confirm(`Удалить "${a.name}"?`)) return
     await supabase.from('discounts').delete().eq('id', a.id); loadData(session.user.id)
   }
-
-  const handleSaveRental = async () => {
+    const handleSaveRental = async () => {
     if (!session?.user || !rentalForm.start_time || !rentalForm.end_time) return alert('Укажите даты')
     const start = new Date(rentalForm.start_time).getTime()
     const end = new Date(rentalForm.end_time).getTime()
@@ -478,7 +486,7 @@ export default function RentalCRM() {
     if (rentalForm.tariff_type === 'minute') durationUnits = Math.ceil(diffMinutes)
     else if (rentalForm.tariff_type === 'hour') durationUnits = Math.ceil(diffMinutes / 60)
     else durationUnits = Math.ceil(diffMinutes / 1440)
-
+    
     let totalBaseAmount = 0
     let totalServicesAmount = 0
     let bundleIdForSave: string | null = null
@@ -525,24 +533,56 @@ export default function RentalCRM() {
         if (!checkAvailability(item.product_id, rentalForm.start_time, rentalForm.end_time, item.quantity, editingRental?.id || null)) {
           return alert(`Инвентаря "${product.name}" не хватает!`)
         }
-        let baseRate = 0
-        if (rentalForm.tariff_type === 'minute') baseRate = product.tariff.price_per_minute || 0
-        else if (rentalForm.tariff_type === 'hour') baseRate = product.tariff.price_per_hour || 0
-        else baseRate = product.tariff.price_per_day || 0
-        if (baseRate === 0) return alert(`У инвентаря "${product.name}" нет цены за выбранный период!`)
-        totalBaseAmount += baseRate * durationUnits * item.quantity
-        itemsPayload.push({ product_id: item.product_id, quantity: item.quantity, applied_rate: baseRate, applied_overdue_rate_per_minute: product.tariff.overdue_rate_per_minute })
+        
+        let itemBaseAmount = 0
+        
+        // Пытаемся посчитать по пакетам
+        if (product.tariff_id) {
+          const pkgs = tariffPackages.filter(p => p.tariff_id === product.tariff_id && p.type === rentalForm.tariff_type)
+            .sort((a, b) => b.duration - a.duration)
+            
+          let remainingUnits = durationUnits
+          
+          for (const pkg of pkgs) {
+            if (remainingUnits >= pkg.duration) {
+              const count = Math.floor(remainingUnits / pkg.duration)
+              itemBaseAmount += count * pkg.price
+              remainingUnits -= count * pkg.duration
+            }
+          }
+          
+          if (remainingUnits > 0) {
+            let baseRate = 0
+            if (rentalForm.tariff_type === 'minute') baseRate = product.tariff.price_per_minute || 0
+            else if (rentalForm.tariff_type === 'hour') baseRate = product.tariff.price_per_hour || 0
+            else baseRate = product.tariff.price_per_day || 0
+            itemBaseAmount += baseRate * remainingUnits
+          }
+        } else {
+          let baseRate = 0
+          if (rentalForm.tariff_type === 'minute') baseRate = product.tariff.price_per_minute || 0
+          else if (rentalForm.tariff_type === 'hour') baseRate = product.tariff.price_per_hour || 0
+          else baseRate = product.tariff.price_per_day || 0
+          itemBaseAmount = baseRate * durationUnits
+        }
+
+        totalBaseAmount += itemBaseAmount * item.quantity
+        itemsPayload.push({ product_id: item.product_id, quantity: item.quantity, applied_rate: itemBaseAmount, applied_overdue_rate_per_minute: product.tariff.overdue_rate_per_minute })
       }
     }
 
     let finalClientId = rentalForm.client_id || null
     let finalName = rentalForm.customer_name.trim()
     let finalPhone = rentalForm.customer_phone.trim()
+    
+    if (!finalName && !finalClientId) {
+      finalName = 'Анонимный клиент'
+    }
+
     if (finalClientId) {
       const c = clients.find(x => x.id === finalClientId)
       if (c) { finalName = c.name; finalPhone = c.phone || '' }
-    } else {
-      if (!finalName) return alert('Введите имя клиента')
+    } else if (finalName !== 'Анонимный клиент') {
       const existing = clients.find(c => c.name.trim().toLowerCase() === finalName.toLowerCase() && (c.phone || '') === finalPhone)
       if (existing) { finalClientId = existing.id }
       else {
@@ -563,17 +603,17 @@ export default function RentalCRM() {
       discountAmount = calculateAdjustment(selectedDiscount, baseForDiscount)
       markupAmount = calculateAdjustment(selectedMarkup, baseForDiscount)
     }
-
+    
     const finalTotal = totalBaseAmount + totalServicesAmount - discountAmount + markupAmount + (editingRental?.overdue_amount || 0)
 
     const payload = {
       client_id: finalClientId, customer_name: finalName, customer_phone: finalPhone,
-      start_time: rentalForm.start_time, end_time: rentalForm.end_time, tariff_type: rentalForm.tariff_type, duration_units: durationUnits,
+      start_time: rentalForm.start_time, end_time: rentalForm.end_time, tariff_type: rentalForm.tariff_type, duration_units: durationUnits, 
       base_amount: totalBaseAmount, services_amount: totalServicesAmount,
       discount_id: selectedDiscount?.id || null, discount_amount: discountAmount, markup_id: selectedMarkup?.id || null, markup_amount: markupAmount, total_amount: finalTotal,
       bundle_id: bundleIdForSave, bundle_quantity: bundleQtyForSave,
     }
-
+    
     let rentalId: string | null = null
     if (editingRental) {
       await supabase.from('rentals').update(payload).eq('id', editingRental.id); rentalId = editingRental.id
@@ -583,7 +623,7 @@ export default function RentalCRM() {
       const { data } = await supabase.from('rentals').insert({ ...payload, user_id: session.user.id, status: 'active' }).select().single()
       rentalId = data?.id || null
     }
-
+    
     if (rentalId) {
       if (itemsPayload.length > 0) await supabase.from('rental_items').insert(itemsPayload.map(p => ({ ...p, rental_id: rentalId })))
       if (servicesPayload.length > 0) await supabase.from('rental_services').insert(servicesPayload.map(s => ({ ...s, rental_id: rentalId })))
@@ -600,12 +640,12 @@ export default function RentalCRM() {
     if (!returnRental || !session?.user) return
     const od = getOverdueDetails(returnRental, now)
     const finalOD = manualOverdueAmount !== '' ? Number(manualOverdueAmount) : od.amount
-    await supabase.from('rentals').update({
-      status: 'completed',
-      actual_return_time: now.toISOString(),
+    await supabase.from('rentals').update({ 
+      status: 'completed', 
+      actual_return_time: now.toISOString(), 
       payment_date: now.toISOString(),
-      overdue_amount: finalOD,
-      total_amount: returnRental.base_amount + (returnRental.services_amount || 0) - (returnRental.discount_amount || 0) + (returnRental.markup_amount || 0) + finalOD
+      overdue_amount: finalOD, 
+      total_amount: returnRental.base_amount + (returnRental.services_amount || 0) - (returnRental.discount_amount || 0) + (returnRental.markup_amount || 0) + finalOD 
     }).eq('id', returnRental.id)
     setReturnRental(null); setManualOverdueAmount(''); loadData(session.user.id)
   }
@@ -639,7 +679,7 @@ export default function RentalCRM() {
         <div className="h-16 flex items-center px-5 border-b border-gray-100">
           <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center mr-3 shadow-sm shrink-0"><Box className="text-white" size={18} /></div>
           <span className="text-base font-bold text-gray-800 tracking-tight">ПрокатPRO</span>
-          <button className="md:hidden ml-auto text-gray-400 p-1" onClick={() => setIsMobileMenuOpen(false)}><X size={20} /></button>
+          <button className="md:hidden ml-auto text-gray-400 p-1" onClick={() => setIsMobileMenuOpen(false)}><X size={20}/></button>
         </div>
         <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
           <div className="pb-3 mb-2 border-b border-gray-100">
@@ -651,11 +691,12 @@ export default function RentalCRM() {
           <button onClick={() => { setActiveTab('analytics'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'analytics' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><BarChart3 size={18} className="shrink-0" /> Аналитика</button>
           <button onClick={() => { setActiveTab('orders'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'orders' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><FileText size={18} className="shrink-0" /> Аренды{overdueRentals.length > 0 && <span className="ml-auto bg-red-100 text-red-600 text-[10px] px-2 py-0.5 rounded-full font-bold">{overdueRentals.length}</span>}</button>
           <button onClick={() => { setIsCalendarOpen(true); setIsMobileMenuOpen(false); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition text-gray-600 hover:bg-gray-100"><CalendarIcon size={18} className="shrink-0" /> Календарь</button>
+          <button onClick={() => { setActiveTab('clients'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'clients' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><Users size={18} className="shrink-0" /> Клиенты</button>
           <button onClick={() => { setActiveTab('locations'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'locations' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><MapPin size={18} className="shrink-0" /> Точки проката</button>
           <button onClick={() => { setActiveTab('staff'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'staff' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><Users size={18} className="shrink-0" /> Сотрудники</button>
-
+          
           <div className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-1 px-3 mt-5">База</div>
-          <button onClick={() => { setActiveTab('inventory'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'inventory' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><Box size={18} className="shrink-0" /> Инвентарь</button>
+          <button onClick={() => { setActiveTab('inventory'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'inventory' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><Box size={18} className="shrink-0" /> Позиции</button>
           <button onClick={() => { setActiveTab('bundles'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'bundles' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><Package size={18} className="shrink-0" /> Комплекты</button>
           <button onClick={() => { setActiveTab('services'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'services' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><Briefcase size={18} className="shrink-0" /> Услуги</button>
           <button onClick={() => { setActiveTab('tariffs'); setIsMobileMenuOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${activeTab === 'tariffs' ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}><Tag size={18} className="shrink-0" /> Тарифы</button>
@@ -668,9 +709,7 @@ export default function RentalCRM() {
         <div className="p-4 border-t border-gray-100 bg-gray-50">
           <div className="flex items-center gap-3 mb-3">
             <div className="w-9 h-9 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold text-sm border border-blue-200 shrink-0">{session?.user?.email?.[0].toUpperCase()}</div>
-            <div className="overflow-hidden min-w-0"><div className="text-sm font-medium text-gray-800 truncate">{session?.user?.email}</div>
-              <div className="text-[11px] text-gray-500">{isPro ? 'Про' : 'Базовый'} · {currency}</div>
-            </div>
+            <div className="overflow-hidden min-w-0"><div className="text-sm font-medium text-gray-800 truncate">{session?.user?.email}</div><div className="text-[11px] text-gray-500">{isPro ? 'Про' : 'Базовый'} · {currency}</div></div>
           </div>
           <button onClick={() => supabase.auth.signOut()} className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-white border border-gray-200 hover:bg-gray-100 text-gray-700 rounded-lg text-sm font-medium"><LogOut size={16} /> Выйти</button>
         </div>
@@ -696,11 +735,11 @@ export default function RentalCRM() {
 
         <div className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-8 bg-gray-50/50">
           <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6">
-
+            
             {activeTab !== 'settings' && (
               <div className="space-y-3">
                 <div className="flex gap-2 overflow-x-auto pb-2 -mx-3 px-3 sm:mx-0 sm:px-0 md:flex-wrap md:overflow-visible">
-                  <button onClick={openNewProduct} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Plus size={14} className="text-blue-600 shrink-0" /> Инвентарь</button>
+                  <button onClick={openNewProduct} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Plus size={14} className="text-blue-600 shrink-0" /> Позиция</button>
                   <button onClick={openNewBundle} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Package size={14} className="text-blue-600 shrink-0" /> Комплект</button>
                   <button onClick={openNewService} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Briefcase size={14} className="text-blue-600 shrink-0" /> Услуга</button>
                   <button onClick={openNewTariff} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Tag size={14} className="text-blue-600 shrink-0" /> Тариф</button>
@@ -743,22 +782,22 @@ export default function RentalCRM() {
               <div className="space-y-4 sm:space-y-6">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 md:gap-4">
                   <div className="bg-white border border-gray-200 p-4 md:p-6 rounded-2xl shadow-sm">
-                    <div className="text-gray-500 text-xs md:text-sm mb-2 flex items-center gap-2"><Wallet size={16} /> Общая выручка</div>
+                    <div className="text-gray-500 text-xs md:text-sm mb-2 flex items-center gap-2"><Wallet size={16}/> Общая выручка</div>
                     <div className="text-xl sm:text-2xl md:text-3xl font-bold text-emerald-600 break-words">{fmtMoney(totalRevenue)}</div>
                   </div>
                   <div className="bg-white border border-gray-200 p-4 md:p-6 rounded-2xl shadow-sm">
-                    <div className="text-gray-500 text-xs md:text-sm mb-2 flex items-center gap-2"><BarChart3 size={16} /> Средний чек</div>
+                    <div className="text-gray-500 text-xs md:text-sm mb-2 flex items-center gap-2"><BarChart3 size={16}/> Средний чек</div>
                     <div className="text-xl sm:text-2xl md:text-3xl font-bold text-blue-600 break-words">{fmtMoney(avgRevenue)}</div>
                   </div>
                   <div className="bg-white border border-gray-200 p-4 md:p-6 rounded-2xl shadow-sm">
-                    <div className="text-gray-500 text-xs md:text-sm mb-2 flex items-center gap-2"><CalendarIcon size={16} /> Дней с выручкой</div>
+                    <div className="text-gray-500 text-xs md:text-sm mb-2 flex items-center gap-2"><CalendarIcon size={16}/> Дней с выручкой</div>
                     <div className="text-xl sm:text-2xl md:text-3xl font-bold text-purple-600">{dailyRevenue.length}</div>
                   </div>
                 </div>
 
                 <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
                   <div className="p-4 border-b border-gray-200 bg-gray-50/50">
-                    <h2 className="font-bold text-gray-800 flex items-center gap-2"><Coins size={18} className="text-emerald-600" /> Выручка по дням</h2>
+                    <h2 className="font-bold text-gray-800 flex items-center gap-2"><Coins size={18} className="text-emerald-600"/> Выручка по дням</h2>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm whitespace-nowrap">
@@ -884,6 +923,54 @@ export default function RentalCRM() {
               </div>
             )}
 
+            {/* ТОЧКИ ПРОКАТА */}
+            {activeTab === 'locations' && (
+              <div className="space-y-4">
+                {!locationsAvailable && <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center text-amber-800 text-sm">Раздел «Точки проката» временно недоступен. Обратитесь к администратору для активации.</div>}
+                {locationsAvailable && (
+                  <>
+                    <div className="flex justify-end">
+                      <button onClick={() => { const name = prompt('Название точки?'); if (!name || !session?.user) return; supabase.from('locations').insert({ name, user_id: session.user.id }).then(() => loadData(session.user.id)) }} className="flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium"><Plus size={16}/> Добавить точку</button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {locations.map(loc => (
+                        <div key={loc.id} className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
+                          <h3 className="font-bold text-gray-900 mb-1 flex items-center gap-2"><MapPin size={16} className="text-blue-600"/>{loc.name}</h3>
+                          {loc.address && <p className="text-sm text-gray-500">{loc.address}</p>}
+                          {loc.phone && <p className="text-sm text-gray-500">{loc.phone}</p>}
+                        </div>
+                      ))}
+                      {locations.length === 0 && <div className="col-span-full text-center text-gray-500 py-12 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Точек пока нет.</div>}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* СОТРУДНИКИ */}
+            {activeTab === 'staff' && (
+              <div className="space-y-4">
+                {!staffAvailable && <div className="bg-amber-50 border border-amber-200 rounded-2xl p-6 text-center text-amber-800 text-sm">Раздел «Сотрудники» временно недоступен. Обратитесь к администратору для активации.</div>}
+                {staffAvailable && (
+                  <>
+                    <div className="flex justify-end">
+                      <button onClick={() => { const name = prompt('Имя сотрудника?'); if (!name || !session?.user) return; supabase.from('staff').insert({ name, user_id: session.user.id }).then(() => loadData(session.user.id)) }} className="flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium"><Plus size={16}/> Добавить сотрудника</button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {staff.map(s => (
+                        <div key={s.id} className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
+                          <h3 className="font-bold text-gray-900 mb-1 flex items-center gap-2"><Users size={16} className="text-blue-600"/>{s.name}</h3>
+                          <p className="text-sm text-gray-500 capitalize">{s.role}</p>
+                          {s.phone && <p className="text-sm text-gray-500">{s.phone}</p>}
+                        </div>
+                      ))}
+                      {staff.length === 0 && <div className="col-span-full text-center text-gray-500 py-12 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Сотрудников пока нет.</div>}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
             {/* АРЕНДЫ */}
             {activeTab === 'orders' && (
               <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
@@ -913,7 +1000,7 @@ export default function RentalCRM() {
                           const s = services.find(srv => srv.id === rs.service_id)
                           return s ? `${s.name} (${rs.quantity})` : 'Удалена'
                         }).join(', ')
-
+                        
                         return (
                           <tr key={rental.id} className="hover:bg-gray-50 transition">
                             <td className="px-3 md:px-6 py-3 md:py-4 font-bold text-gray-900 text-xs sm:text-sm md:text-base">#{rental.rental_number}</td>
@@ -939,7 +1026,7 @@ export default function RentalCRM() {
                             <td className="px-2 md:px-6 py-3 md:py-4">
                               <div className="flex items-center justify-end gap-0.5 sm:gap-1 flex-wrap">
                                 {canEdit && <button onClick={() => openEditRental(rental)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"><Pencil size={14} /></button>}
-                                {rental.status === 'booked' && <button onClick={() => { if (confirm(`Выдать аренду #${rental.rental_number}?`)) supabase.from('rentals').update({ status: 'active' }).eq('id', rental.id).then(() => loadData(session.user.id)) }} className="text-violet-600 hover:text-violet-800 font-medium text-[10px] sm:text-xs bg-violet-50 px-1.5 sm:px-2 py-1.5 rounded-lg whitespace-nowrap">Выдать</button>}
+                                {rental.status === 'booked' && <button onClick={() => { if(confirm(`Выдать аренду #${rental.rental_number}?`)) supabase.from('rentals').update({status:'active'}).eq('id',rental.id).then(()=>loadData(session.user.id)) }} className="text-violet-600 hover:text-violet-800 font-medium text-[10px] sm:text-xs bg-violet-50 px-1.5 sm:px-2 py-1.5 rounded-lg whitespace-nowrap">Выдать</button>}
                                 {rental.status === 'active' && <button onClick={() => { setReturnRental(rental); setManualOverdueAmount('') }} className="text-blue-600 hover:text-blue-800 font-medium text-[10px] sm:text-xs bg-blue-50 px-1.5 sm:px-2 py-1.5 rounded-lg whitespace-nowrap">Принять</button>}
                                 <button onClick={() => handleDeleteRental(rental)} className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"><Trash2 size={14} /></button>
                               </div>
@@ -974,24 +1061,37 @@ export default function RentalCRM() {
                     </div>
                   )
                 })}
-                {filteredProducts.length === 0 && <div className="col-span-full text-center text-gray-500 py-8 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Инвентарь не найден</div>}
+                {filteredProducts.length === 0 && <div className="col-span-full text-center text-gray-500 py-8 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Позиции не найдены</div>}
               </div>
             )}
 
             {/* ТАРИФЫ */}
             {activeTab === 'tariffs' && (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
-                {tariffs.map(t => (
-                  <div key={t.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm">
-                    <div className="flex justify-between items-start mb-3"><h3 className="font-bold text-gray-900 text-base md:text-lg truncate pr-2">{t.name}</h3><div className="flex gap-1 shrink-0"><button onClick={() => openEditTariff(t)} className="p-1.5 text-gray-400 hover:text-blue-600"><Pencil size={14} /></button><button onClick={() => handleDeleteTariff(t)} className="p-1.5 text-gray-400 hover:text-rose-600"><Trash2 size={14} /></button></div></div>
-                    <div className="space-y-1.5 text-sm">
-                      <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Мин:</span><span className="font-medium">{t.price_per_minute ? fmtMoney(t.price_per_minute) : '—'}</span></div>
-                      <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Час:</span><span className="font-medium">{t.price_per_hour ? fmtMoney(t.price_per_hour) : '—'}</span></div>
-                      <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Сутки:</span><span className="font-medium">{t.price_per_day ? fmtMoney(t.price_per_day) : '—'}</span></div>
-                      <div className="flex justify-between pt-1"><span className="text-red-500">Штраф:</span><span className="font-medium text-red-500">{t.overdue_rate_per_minute ? fmtMoney(t.overdue_rate_per_minute) + '/мин' : '—'}</span></div>
+                {tariffs.map(t => {
+                  const pkgs = tariffPackages.filter(p => p.tariff_id === t.id)
+                  return (
+                    <div key={t.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm">
+                      <div className="flex justify-between items-start mb-3"><h3 className="font-bold text-gray-900 text-base md:text-lg truncate pr-2">{t.name}</h3><div className="flex gap-1 shrink-0"><button onClick={() => openEditTariff(t)} className="p-1.5 text-gray-400 hover:text-blue-600"><Pencil size={14} /></button><button onClick={() => handleDeleteTariff(t)} className="p-1.5 text-gray-400 hover:text-rose-600"><Trash2 size={14} /></button></div></div>
+                      <div className="space-y-1.5 text-sm mb-3">
+                        <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Мин:</span><span className="font-medium">{t.price_per_minute ? fmtMoney(t.price_per_minute) : '—'}</span></div>
+                        <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Час:</span><span className="font-medium">{t.price_per_hour ? fmtMoney(t.price_per_hour) : '—'}</span></div>
+                        <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Сутки:</span><span className="font-medium">{t.price_per_day ? fmtMoney(t.price_per_day) : '—'}</span></div>
+                        <div className="flex justify-between pt-1"><span className="text-red-500">Штраф:</span><span className="font-medium text-red-500">{t.overdue_rate_per_minute ? fmtMoney(t.overdue_rate_per_minute) + '/мин' : '—'}</span></div>
+                      </div>
+                      {pkgs.length > 0 && (
+                        <div className="bg-gray-50 rounded-lg p-2 text-xs">
+                          <div className="font-semibold text-gray-700 mb-1">Пакеты:</div>
+                          <ul className="space-y-0.5 text-gray-600">
+                            {pkgs.map(p => (
+                              <li key={p.id}>{p.duration} {p.type === 'hour' ? 'ч' : 'сут.'} — {fmtMoney(p.price)}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  )
+                })}
                 {tariffs.length === 0 && <div className="col-span-full text-center text-gray-500 py-8 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Тарифов пока нет</div>}
               </div>
             )}
@@ -1007,7 +1107,7 @@ export default function RentalCRM() {
                         <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isD ? (a.type === 'percent' ? 'bg-purple-100 text-purple-600' : 'bg-emerald-100 text-emerald-600') : 'bg-orange-100 text-orange-600'}`}>{isD ? (a.type === 'percent' ? <Percent size={20} /> : <Ticket size={20} />) : <TrendingUp size={20} />}</div>
                         <div className="flex gap-1"><button onClick={() => openEditAdjustment(a)} className="p-1.5 text-gray-400 hover:text-blue-600"><Pencil size={14} /></button><button onClick={() => handleDeleteAdjustment(a)} className="p-1.5 text-gray-400 hover:text-rose-600"><Trash2 size={14} /></button></div>
                       </div>
-                      <div className="text-[11px] font-semibold uppercase tracking-wider mb-1" style={{ color: isD ? '#9333ea' : '#ea580c' }}>{isD ? 'Скидка' : 'Наценка'}</div>
+                      <div className="text-[11px] font-semibold uppercase tracking-wider mb-1" style={{color: isD ? '#9333ea' : '#ea580c'}}>{isD ? 'Скидка' : 'Наценка'}</div>
                       <h3 className="font-bold text-gray-900 text-base md:text-lg mb-1 truncate">{a.name}</h3>
                       <div className={`text-xl md:text-2xl font-bold break-words ${isD ? 'text-emerald-600' : 'text-orange-600'}`}>{isD ? '−' : '+'}{a.type === 'percent' ? `${a.value}%` : fmtMoney(a.value)}</div>
                     </div>
@@ -1024,7 +1124,7 @@ export default function RentalCRM() {
       {isServiceModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-sm p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingService ? 'Редактировать услугу' : 'Новая услуга'}</h2><button onClick={() => setIsServiceModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button></div>
+            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingService ? 'Редактировать услугу' : 'Новая услуга'}</h2><button onClick={() => setIsServiceModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20}/></button></div>
             <div className="space-y-3 sm:space-y-4">
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Название *</label><input placeholder="Например, Доставка" value={serviceForm.name} onChange={e => setServiceForm({ ...serviceForm, name: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Цена ({currency}) *</label><input type="number" min="0" step="0.01" placeholder="0.00" value={serviceForm.price} onChange={e => setServiceForm({ ...serviceForm, price: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
@@ -1038,24 +1138,24 @@ export default function RentalCRM() {
       {isBundleModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-md p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingBundle ? 'Редактировать комплект' : 'Новый комплект'}</h2><button onClick={() => setIsBundleModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button></div>
+            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingBundle ? 'Редактировать комплект' : 'Новый комплект'}</h2><button onClick={() => setIsBundleModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20}/></button></div>
             <div className="space-y-3 sm:space-y-4">
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Название *</label><input placeholder="Например, Всё для похода" value={bundleForm.name} onChange={e => setBundleForm({ ...bundleForm, name: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Цена комплекта ({currency}) *</label><input type="number" min="0" step="0.01" placeholder="0.00" value={bundleForm.price} onChange={e => setBundleForm({ ...bundleForm, price: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
-
+              
               <div className="border-t border-gray-100 pt-3">
-                <label className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-1.5"><ShoppingBag size={16} className="text-blue-600" /> Состав комплекта</label>
+                <label className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-1.5"><ShoppingBag size={16} className="text-blue-600"/> Состав комплекта</label>
                 <div className="space-y-2">
                   {bundleForm.items.map((item, index) => (
                     <div key={index} className="flex gap-2 items-center">
                       <div className="flex-1 min-w-0">
-                        <select
-                          value={item.product_id}
+                        <select 
+                          value={item.product_id} 
                           onChange={e => {
                             const newItems = [...bundleForm.items]
                             newItems[index].product_id = e.target.value
                             setBundleForm({ ...bundleForm, items: newItems })
-                          }}
+                          }} 
                           className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900"
                         >
                           <option value="">Выберите инвентарь</option>
@@ -1063,17 +1163,17 @@ export default function RentalCRM() {
                         </select>
                       </div>
                       <div className="w-16 sm:w-20 shrink-0">
-                        <input
-                          type="number" min="1" value={item.quantity}
+                        <input 
+                          type="number" min="1" value={item.quantity} 
                           onChange={e => {
                             const newItems = [...bundleForm.items]
                             newItems[index].quantity = Number(e.target.value)
                             setBundleForm({ ...bundleForm, items: newItems })
-                          }}
-                          className="w-full bg-white border border-gray-300 rounded-lg px-2 py-2 text-sm text-center text-gray-900"
+                          }} 
+                          className="w-full bg-white border border-gray-300 rounded-lg px-2 py-2 text-sm text-center text-gray-900" 
                         />
                       </div>
-                      <button
+                      <button 
                         onClick={() => {
                           const newItems = bundleForm.items.filter((_, i) => i !== index)
                           setBundleForm({ ...bundleForm, items: newItems.length > 0 ? newItems : [{ product_id: '', quantity: 1 }] })
@@ -1086,11 +1186,11 @@ export default function RentalCRM() {
                     </div>
                   ))}
                 </div>
-                <button
+                <button 
                   onClick={() => setBundleForm({ ...bundleForm, items: [...bundleForm.items, { product_id: '', quantity: 1 }] })}
                   className="mt-3 flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700 transition"
                 >
-                  <Plus size={16} /> Добавить инвентарь
+                  <Plus size={16} /> Добавить позицию
                 </button>
               </div>
 
@@ -1105,7 +1205,7 @@ export default function RentalCRM() {
       {isClientModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-md p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingClient ? 'Редактировать клиента' : 'Новый клиент'}</h2><button onClick={() => setIsClientModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button></div>
+            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingClient ? 'Редактировать клиента' : 'Новый клиент'}</h2><button onClick={() => setIsClientModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20}/></button></div>
             <div className="space-y-3 sm:space-y-4">
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Имя *</label><input placeholder="Иванов Иван" value={clientForm.name} onChange={e => setClientForm({ ...clientForm, name: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1119,11 +1219,11 @@ export default function RentalCRM() {
         </div>
       )}
 
-      {/* МОДАЛКА: ТАРИФ */}
+      {/* МОДАЛКА: ТАРИФ (СТАРАЯ, УДАЛИ ЕЁ ИЛИ ЗАМЕНИ НА НОВУЮ В КОНЦЕ) */}
       {isTariffModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-sm p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingTariff ? 'Редактировать тариф' : 'Новый тариф'}</h2><button onClick={() => setIsTariffModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button></div>
+            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingTariff ? 'Редактировать тариф' : 'Новый тариф'}</h2><button onClick={() => setIsTariffModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20}/></button></div>
             <div className="space-y-3"><div><label className="text-sm font-medium text-gray-700 mb-1 block">Название</label><input placeholder="Например, Выходной" value={tariffForm.name || ''} onChange={e => setTariffForm({ ...tariffForm, name: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div><div><label className="text-sm font-medium text-gray-700 mb-1 block">Цена за минуту ({currency})</label><input type="number" step="0.01" value={tariffForm.price_per_minute ?? ''} onChange={e => setTariffForm({ ...tariffForm, price_per_minute: e.target.value ? Number(e.target.value) : undefined })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div><div><label className="text-sm font-medium text-gray-700 mb-1 block">Цена за час ({currency})</label><input type="number" step="0.01" value={tariffForm.price_per_hour ?? ''} onChange={e => setTariffForm({ ...tariffForm, price_per_hour: e.target.value ? Number(e.target.value) : undefined })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div><div><label className="text-sm font-medium text-gray-700 mb-1 block">Цена за сутки ({currency})</label><input type="number" step="0.01" value={tariffForm.price_per_day ?? ''} onChange={e => setTariffForm({ ...tariffForm, price_per_day: e.target.value ? Number(e.target.value) : undefined })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div><div><label className="text-sm font-medium text-red-600 mb-1 block">Штраф за 1 мин. просрочки</label><input type="number" step="0.01" value={tariffForm.overdue_rate_per_minute ?? ''} onChange={e => setTariffForm({ ...tariffForm, overdue_rate_per_minute: e.target.value ? Number(e.target.value) : undefined })} className="w-full bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm text-red-900" /></div></div>
             <div className="flex gap-3 mt-6 sm:mt-8"><button onClick={() => setIsTariffModalOpen(false)} className="flex-1 py-2.5 bg-white border border-gray-300 rounded-lg text-gray-700 font-medium text-sm">Отмена</button><button onClick={handleSaveTariff} className="flex-1 py-2.5 bg-blue-600 rounded-lg text-white font-medium text-sm">{editingTariff ? 'Сохранить' : 'Создать'}</button></div>
           </div>
@@ -1134,16 +1234,15 @@ export default function RentalCRM() {
       {isProductModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-md p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingProduct ? 'Редактировать инвентарь' : 'Новый инвентарь'}</h2><button onClick={() => setIsProductModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button></div>
+            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingProduct ? 'Редактировать позицию' : 'Новая позиция'}</h2><button onClick={() => setIsProductModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20}/></button></div>
             <div className="space-y-3 sm:space-y-4">
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Название</label><input placeholder="Например, Велосипед" value={productForm.name || ''} onChange={e => setProductForm({ ...productForm, name: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-sm font-medium text-gray-700 mb-1 block">Артикул / серийный номер</label><input placeholder="SKU-001 или SN:ABC123" value={productForm.sku || ''} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
+                <div><label className="text-sm font-medium text-gray-700 mb-1 block">Артикул / серийный номер</label><input placeholder="SKU-001 или SN:ABC123" value={productForm.sku || ''} onChange={e => setProductForm({ ...productForm, sku: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
                 <div><label className="text-sm font-medium text-gray-700 mb-1 block">Кол-во</label><input type="number" value={productForm.total_quantity || 1} onChange={e => setProductForm({ ...productForm, total_quantity: Number(e.target.value) })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
               </div>
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Тариф</label><select value={productForm.tariff_id || ''} onChange={e => setProductForm({ ...productForm, tariff_id: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900"><option value="">Выберите тариф</option>{tariffs.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
-              <div className="border-t border-gray-100 pt-3"><label className="flex items-center gap-3 cursor-pointer"><input type="checkbox" checked={productForm.status === 'broken'} onChange={e => setProductForm({ ...productForm, status: e.target.checked ? 'broken' : 'available' })} className="w-5 h-5 rounded border-gray-300 text-red-600 focus:ring-red-500 shrink-0" /><div><div className="text-sm font-medium text-gray-900 flex items-center gap-1.5"><AlertOctagon size={14} className="text-red-500" /> Сломан / не сдаётся</div><div className="text-xs text-gray-500">Такой инвентарь не появится при создании аренды</div></div></label></div>
+              <div className="border-t border-gray-100 pt-3"><label className="flex items-center gap-3 cursor-pointer"><input type="checkbox" checked={productForm.status === 'broken'} onChange={e => setProductForm({ ...productForm, status: e.target.checked ? 'broken' : 'available' })} className="w-5 h-5 rounded border-gray-300 text-red-600 focus:ring-red-500 shrink-0" /><div><div className="text-sm font-medium text-gray-900 flex items-center gap-1.5"><AlertOctagon size={14} className="text-red-500"/> Сломан / не сдаётся</div><div className="text-xs text-gray-500">Такая позиция не появится при создании аренды</div></div></label></div>
             </div>
             <div className="flex gap-3 mt-6 sm:mt-8"><button onClick={() => setIsProductModalOpen(false)} className="flex-1 py-2.5 bg-white border border-gray-300 rounded-lg text-gray-700 font-medium text-sm">Отмена</button><button onClick={handleSaveProduct} className="flex-1 py-2.5 bg-blue-600 rounded-lg text-white font-medium text-sm">{editingProduct ? 'Сохранить' : 'Создать'}</button></div>
           </div>
@@ -1154,7 +1253,7 @@ export default function RentalCRM() {
       {isAdjustmentModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-sm p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingAdjustment ? 'Редактировать' : (adjustmentForm.kind === 'discount' ? 'Новая скидка' : 'Новая наценка')}</h2><button onClick={() => setIsAdjustmentModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button></div>
+            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingAdjustment ? 'Редактировать' : (adjustmentForm.kind === 'discount' ? 'Новая скидка' : 'Новая наценка')}</h2><button onClick={() => setIsAdjustmentModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20}/></button></div>
             <div className="space-y-3 sm:space-y-4">
               <div><label className="text-sm font-medium text-gray-700 mb-2 block">Тип</label><div className="flex bg-gray-100 rounded-lg p-1 border border-gray-200"><button onClick={() => setAdjustmentForm({ ...adjustmentForm, kind: 'discount' })} className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium rounded-md transition ${adjustmentForm.kind === 'discount' ? 'bg-white shadow-sm text-emerald-600' : 'text-gray-500'}`}><Ticket size={14} /> Скидка</button><button onClick={() => setAdjustmentForm({ ...adjustmentForm, kind: 'markup' })} className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium rounded-md transition ${adjustmentForm.kind === 'markup' ? 'bg-white shadow-sm text-orange-600' : 'text-gray-500'}`}><TrendingUp size={14} /> Наценка</button></div></div>
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Название</label><input placeholder={adjustmentForm.kind === 'discount' ? 'Постоянный клиент' : 'Срочность'} value={adjustmentForm.name} onChange={e => setAdjustmentForm({ ...adjustmentForm, name: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
@@ -1170,12 +1269,12 @@ export default function RentalCRM() {
       {isRentalModalOpen && (
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-lg p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingRental ? `Редактировать аренду #${editingRental.rental_number}` : 'Оформить аренду'}</h2><button onClick={() => setIsRentalModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button></div>
+            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">{editingRental ? `Редактировать аренду #${editingRental.rental_number}` : 'Оформить аренду'}</h2><button onClick={() => setIsRentalModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20}/></button></div>
             <div className="space-y-3 sm:space-y-4">
-
+              
               {/* КЛИЕНТ */}
               <div>
-                <label className="text-sm font-medium text-gray-700 mb-1 block">Клиент</label>
+                <label className="text-sm font-medium text-gray-700 mb-1 block">Клиент (необязательно)</label>
                 <select value={rentalForm.client_id} onChange={e => {
                   const cid = e.target.value
                   const c = clients.find(x => x.id === cid)
@@ -1200,7 +1299,7 @@ export default function RentalCRM() {
               <div className="border-t border-gray-100 pt-3">
                 <label className="text-sm font-medium text-gray-700 mb-2 block">Что сдаём?</label>
                 <div className="flex bg-gray-100 rounded-lg p-1 border border-gray-200 mb-3">
-                  <button onClick={() => setRentalForm({ ...rentalForm, type: 'products' })} className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium rounded-md transition ${rentalForm.type === 'products' ? 'bg-white shadow-sm text-blue-700' : 'text-gray-500'}`}><ShoppingBag size={14} /> Инвентарь</button>
+                  <button onClick={() => setRentalForm({ ...rentalForm, type: 'products' })} className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium rounded-md transition ${rentalForm.type === 'products' ? 'bg-white shadow-sm text-blue-700' : 'text-gray-500'}`}><ShoppingBag size={14} /> Позиции</button>
                   <button onClick={() => setRentalForm({ ...rentalForm, type: 'bundle' })} className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-sm font-medium rounded-md transition ${rentalForm.type === 'bundle' ? 'bg-white shadow-sm text-purple-700' : 'text-gray-500'}`} disabled={bundles.length === 0}><Package size={14} /> Комплект</button>
                 </div>
 
@@ -1210,38 +1309,38 @@ export default function RentalCRM() {
                       <div><label className="text-sm font-medium text-gray-700 mb-1 block">Считать по</label><select value={rentalForm.tariff_type} onChange={e => setRentalForm({ ...rentalForm, tariff_type: e.target.value as TariffType })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900"><option value="minute">Минутам</option><option value="hour">Часам</option><option value="day">Суткам</option></select></div>
                     </div>
                     <div className="flex justify-between items-center mb-2 gap-2">
-                      <label className="text-sm font-medium text-gray-900 flex items-center gap-1.5"><ShoppingBag size={16} className="text-blue-600" /> Инвентарь</label>
+                      <label className="text-sm font-medium text-gray-900 flex items-center gap-1.5"><ShoppingBag size={16} className="text-blue-600"/> Позиции</label>
                       {brokenProductsCount > 0 && <span className="text-xs text-gray-500">(сломанный скрыт)</span>}
                     </div>
                     <div className="space-y-2">
                       {rentalForm.items.map((item, index) => (
                         <div key={index} className="flex gap-2 items-center">
                           <div className="flex-1 min-w-0">
-                            <select
-                              value={item.product_id}
+                            <select 
+                              value={item.product_id} 
                               onChange={e => {
                                 const newItems = [...rentalForm.items]
                                 newItems[index].product_id = e.target.value
                                 setRentalForm({ ...rentalForm, items: newItems })
-                              }}
+                              }} 
                               className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900"
                             >
-                              <option value="">Выберите инвентарь</option>
+                              <option value="">Выберите позицию</option>
                               {availableProductsForRental.map(p => <option key={p.id} value={p.id}>{p.name} ({p.tariff?.name || 'Без тарифа'})</option>)}
                             </select>
                           </div>
                           <div className="w-16 sm:w-20 shrink-0">
-                            <input
-                              type="number" min="1" value={item.quantity}
+                            <input 
+                              type="number" min="1" value={item.quantity} 
                               onChange={e => {
                                 const newItems = [...rentalForm.items]
                                 newItems[index].quantity = Number(e.target.value)
                                 setRentalForm({ ...rentalForm, items: newItems })
-                              }}
-                              className="w-full bg-white border border-gray-300 rounded-lg px-2 py-2 text-sm text-center text-gray-900"
+                              }} 
+                              className="w-full bg-white border border-gray-300 rounded-lg px-2 py-2 text-sm text-center text-gray-900" 
                             />
                           </div>
-                          <button
+                          <button 
                             onClick={() => {
                               const newItems = rentalForm.items.filter((_, i) => i !== index)
                               setRentalForm({ ...rentalForm, items: newItems.length > 0 ? newItems : [{ product_id: '', quantity: 1 }] })
@@ -1254,11 +1353,11 @@ export default function RentalCRM() {
                         </div>
                       ))}
                     </div>
-                    <button
+                    <button 
                       onClick={() => setRentalForm({ ...rentalForm, items: [...rentalForm.items, { product_id: '', quantity: 1 }] })}
                       className="mt-3 flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700 transition"
                     >
-                      <Plus size={16} /> Добавить ещё инвентарь
+                      <Plus size={16} /> Добавить ещё позицию
                     </button>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mt-4">
@@ -1301,20 +1400,35 @@ export default function RentalCRM() {
                 )}
               </div>
 
+              {/* ЗАЛОГ (справочно) */}
+              <div className="border-t border-gray-100 pt-3">
+                <label className="text-sm font-medium text-gray-900 mb-1 flex items-center gap-1.5">
+                  <Wallet size={16} className="text-amber-600" /> Залог (справочно)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Например, 100 BYN или паспорт"
+                  value={rentalForm.deposit_note}
+                  onChange={e => setRentalForm({ ...rentalForm, deposit_note: e.target.value })}
+                  className="w-full bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-sm text-gray-900"
+                />
+                <p className="text-xs text-gray-500 mt-1">Не сохраняется в БД. Видно в карточке возврата.</p>
+              </div>
+
               {/* ДОП. УСЛУГИ */}
               <div className="border-t border-gray-100 pt-3">
-                <label className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-1.5"><Briefcase size={16} className="text-emerald-600" /> Доп. услуги</label>
+                <label className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-1.5"><Briefcase size={16} className="text-emerald-600"/> Доп. услуги</label>
                 <div className="space-y-2">
                   {rentalForm.appliedServices.map((s, index) => (
                     <div key={index} className="flex gap-2 items-center">
                       <div className="flex-1 min-w-0">
-                        <select
-                          value={s.service_id}
+                        <select 
+                          value={s.service_id} 
                           onChange={e => {
                             const newItems = [...rentalForm.appliedServices]
                             newItems[index].service_id = e.target.value
                             setRentalForm({ ...rentalForm, appliedServices: newItems })
-                          }}
+                          }} 
                           className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900"
                         >
                           <option value="">Выберите услугу</option>
@@ -1322,17 +1436,17 @@ export default function RentalCRM() {
                         </select>
                       </div>
                       <div className="w-16 sm:w-20 shrink-0">
-                        <input
-                          type="number" min="1" value={s.quantity}
+                        <input 
+                          type="number" min="1" value={s.quantity} 
                           onChange={e => {
                             const newItems = [...rentalForm.appliedServices]
                             newItems[index].quantity = Number(e.target.value)
                             setRentalForm({ ...rentalForm, appliedServices: newItems })
-                          }}
-                          className="w-full bg-white border border-gray-300 rounded-lg px-2 py-2 text-sm text-center text-gray-900"
+                          }} 
+                          className="w-full bg-white border border-gray-300 rounded-lg px-2 py-2 text-sm text-center text-gray-900" 
                         />
                       </div>
-                      <button
+                      <button 
                         onClick={() => {
                           const newItems = rentalForm.appliedServices.filter((_, i) => i !== index)
                           setRentalForm({ ...rentalForm, appliedServices: newItems.length > 0 ? newItems : [{ service_id: '', quantity: 1 }] })
@@ -1345,7 +1459,7 @@ export default function RentalCRM() {
                     </div>
                   ))}
                 </div>
-                <button
+                <button 
                   onClick={() => setRentalForm({ ...rentalForm, appliedServices: [...rentalForm.appliedServices, { service_id: '', quantity: 1 }] })}
                   className="mt-3 flex items-center gap-1.5 text-sm font-medium text-emerald-600 hover:text-emerald-700 transition"
                 >
@@ -1363,48 +1477,41 @@ export default function RentalCRM() {
       {returnRental && (
         <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
           <div className="bg-white rounded-2xl w-full max-w-md p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">Принять возврат</h2><button onClick={() => setReturnRental(null)} className="text-gray-400 hover:text-gray-600"><X size={20} /></button></div>
+            <div className="flex justify-between items-center mb-4 sm:mb-6"><h2 className="text-lg sm:text-xl font-bold text-gray-900">Принять возврат</h2><button onClick={() => { setReturnRental(null); setManualOverdueAmount('') }} className="text-gray-400 hover:text-gray-600"><X size={20}/></button></div>
             <div className="bg-gray-50 p-3 sm:p-4 rounded-xl border border-gray-200 mb-4 space-y-1.5 text-sm">
               <div className="text-gray-600">Клиент: <span className="text-gray-900 font-medium">{returnRental.customer_name}</span></div>
               <div className="text-gray-600">План: <span className="text-gray-900">{fmtDateTime(returnRental.end_time)}</span></div>
               <div className="pt-2 mt-2 border-t border-gray-200 space-y-1">
                 <div className="flex justify-between text-gray-600"><span>Базовая:</span><span className="text-gray-900">{fmtMoney(returnRental.base_amount)}</span></div>
                 {(returnRental.services_amount || 0) > 0 && <div className="flex justify-between text-gray-600"><span>Услуги:</span><span className="text-gray-900">+{fmtMoney(returnRental.services_amount || 0)}</span></div>}
-                {(returnRental.discount_amount || 0) > 0 && <div className="flex justify-between text-emerald-600 font-medium"><span className="flex items-center gap-1"><Ticket size={12} /> Скидка:</span><span>−{fmtMoney(returnRental.discount_amount)}</span></div>}
-                {(returnRental.markup_amount || 0) > 0 && <div className="flex justify-between text-orange-600 font-medium"><span className="flex items-center gap-1"><TrendingUp size={12} /> Наценка:</span><span>+{fmtMoney(returnRental.markup_amount)}</span></div>}
+                {(returnRental.discount_amount || 0) > 0 && <div className="flex justify-between text-emerald-600 font-medium"><span className="flex items-center gap-1"><Ticket size={12}/> Скидка:</span><span>−{fmtMoney(returnRental.discount_amount)}</span></div>}
+                {(returnRental.markup_amount || 0) > 0 && <div className="flex justify-between text-orange-600 font-medium"><span className="flex items-center gap-1"><TrendingUp size={12}/> Наценка:</span><span>+{fmtMoney(returnRental.markup_amount)}</span></div>}
                 {getOverdueDetails(returnRental, now).minutes > 0 && <div className="flex justify-between text-red-600 font-medium"><span>Просрочка:</span><span>+{fmtMoney(getOverdueDetails(returnRental, now).amount)}</span></div>}
               </div>
-              {getOverdueDetails(returnRental, now).minutes === 0 && <div className="text-green-600 text-sm font-medium flex items-center gap-1 pt-1"><CheckCircle2 size={14} /> Вовремя</div>}
+              {getOverdueDetails(returnRental, now).minutes === 0 && <div className="text-green-600 text-sm font-medium flex items-center gap-1 pt-1"><CheckCircle2 size={14}/> Вовремя</div>}
             </div>
-            {getOverdueDetails(returnRental, now).minutes === 0 && <div className="text-green-600 text-sm font-medium flex items-center gap-1 pt-1"><CheckCircle2 size={14} /> Вовремя</div>}
-          </div>
-          <div className="mb-4"><label className="text-sm font-medium text-gray-700 mb-1 block">Сумма штрафа ({currency})</label><input type="number" step="0.01" value={manualOverdueAmount !== '' ? manualOverdueAmount : getOverdueDetails(returnRental, now).amount.toFixed(2)} onChange={e => setManualOverdueAmount(e.target.value)} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 font-bold" /></div>
-          <div className="bg-blue-50 p-3 rounded-lg border border-blue-100 mb-4 flex justify-between items-center gap-2"><span className="text-sm font-medium text-blue-700">Итого:</span><span className="text-base sm:text-lg font-bold text-blue-700 break-words text-right">{fmtMoney(returnRental.base_amount + (returnRental.services_amount || 0) - (returnRental.discount_amount || 0) + (returnRental.markup_amount || 0) + (manualOverdueAmount !== '' ? Number(manualOverdueAmount) : getOverdueDetails(returnRental, now).amount))}</span></div>
-          <div className="flex gap-3">
-            <button onClick={() => { setReturnRental(null); setManualOverdueAmount('') }} className="flex-1 py-2.5 bg-white border border-gray-300 rounded-lg text-gray-700 font-medium text-sm">Отмена</button>
-            <button onClick={handleCompleteRental} className="flex-1 py-2.5 bg-green-600 rounded-lg text-white font-medium text-sm">Завершить</button>
+            <div className="mb-4"><label className="text-sm font-medium text-gray-700 mb-1 block">Сумма штрафа ({currency})</label><input type="number" step="0.01" value={manualOverdueAmount !== '' ? manualOverdueAmount : getOverdueDetails(returnRental, now).amount.toFixed(2)} onChange={e => setManualOverdueAmount(e.target.value)} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 font-bold" /></div>
+            <div className="bg-blue-50 p-3 rounded-lg border border-blue-100 mb-4 flex justify-between items-center gap-2"><span className="text-sm font-medium text-blue-700">Итого:</span><span className="text-base sm:text-lg font-bold text-blue-700 break-words text-right">{fmtMoney(returnRental.base_amount + (returnRental.services_amount || 0) - (returnRental.discount_amount || 0) + (returnRental.markup_amount || 0) + (manualOverdueAmount !== '' ? Number(manualOverdueAmount) : getOverdueDetails(returnRental, now).amount))}</span></div>
+            <div className="flex gap-3"><button onClick={() => { setReturnRental(null); setManualOverdueAmount('') }} className="flex-1 py-2.5 bg-white border border-gray-300 rounded-lg text-gray-700 font-medium text-sm">Отмена</button><button onClick={handleCompleteRental} className="flex-1 py-2.5 bg-green-600 rounded-lg text-white font-medium text-sm">Завершить</button></div>
           </div>
         </div>
-      )
-      }
+      )}
 
       {/* PRO МОДАЛКА */}
-      {
-        isProModalOpen && (
-          <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
-            <div className="bg-white rounded-3xl w-full max-w-md p-5 sm:p-8 shadow-2xl text-center relative overflow-hidden max-h-[92vh] overflow-y-auto">
-              <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-amber-400 to-yellow-500"></div>
-              <div className="w-14 h-14 sm:w-16 sm:h-16 bg-amber-100 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4"><Crown size={28} /></div>
-              <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-2">Достигнут лимит тарифа</h2>
-              <p className="text-sm text-gray-500 mb-6">Вы исчерпали лимиты тарифа «{planLimits.name}». Перейдите на Про, чтобы продолжить.</p>
-              <div className="bg-gray-50 rounded-2xl p-4 text-left space-y-3 mb-6 border border-gray-100"><div className="flex items-center gap-2 text-sm text-gray-700"><CheckCircle2 size={16} className="text-green-500 shrink-0" /> Неограниченный инвентарь</div><div className="flex items-center gap-2 text-sm text-gray-700"><CheckCircle2 size={16} className="text-green-500 shrink-0" /> Приоритетная поддержка</div><div className="flex items-center gap-2 text-sm text-gray-700"><CheckCircle2 size={16} className="text-green-500 shrink-0" /> Все функции без ограничений</div></div>
-              <div className="text-2xl sm:text-3xl font-bold text-gray-900 mb-6">40 {currency} <span className="text-sm font-normal text-gray-500">/ мес</span></div>
-              <button onClick={() => alert('Свяжитесь с нами для подключения тарифа Про')} className="w-full py-3 bg-gradient-to-r from-amber-400 to-yellow-500 text-white rounded-xl font-medium shadow-lg shadow-amber-500/30 mb-3 text-sm">Подключить Про</button>
-              <button onClick={() => setIsProModalOpen(false)} className="w-full py-3 bg-white border border-gray-200 text-gray-600 rounded-xl font-medium text-sm">Позже</button>
-            </div>
+      {isProModalOpen && (
+        <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
+          <div className="bg-white rounded-3xl w-full max-w-md p-5 sm:p-8 shadow-2xl text-center relative overflow-hidden max-h-[92vh] overflow-y-auto">
+            <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-amber-400 to-yellow-500"></div>
+            <div className="w-14 h-14 sm:w-16 sm:h-16 bg-amber-100 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4"><Crown size={28} /></div>
+            <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-2">Достигнут лимит тарифа</h2>
+            <p className="text-sm text-gray-500 mb-6">Вы исчерпали лимиты тарифа «{planLimits.name}». Перейдите на Про, чтобы продолжить.</p>
+            <div className="bg-gray-50 rounded-2xl p-4 text-left space-y-3 mb-6 border border-gray-100"><div className="flex items-center gap-2 text-sm text-gray-700"><CheckCircle2 size={16} className="text-green-500 shrink-0"/> Неограниченный инвентарь</div><div className="flex items-center gap-2 text-sm text-gray-700"><CheckCircle2 size={16} className="text-green-500 shrink-0"/> Приоритетная поддержка</div><div className="flex items-center gap-2 text-sm text-gray-700"><CheckCircle2 size={16} className="text-green-500 shrink-0"/> Все функции без ограничений</div></div>
+            <div className="text-2xl sm:text-3xl font-bold text-gray-900 mb-6">40 {currency} <span className="text-sm font-normal text-gray-500">/ мес</span></div>
+            <button onClick={() => alert('Свяжитесь с нами для подключения тарифа Про')} className="w-full py-3 bg-gradient-to-r from-amber-400 to-yellow-500 text-white rounded-xl font-medium shadow-lg shadow-amber-500/30 mb-3 text-sm">Подключить Про</button>
+            <button onClick={() => setIsProModalOpen(false)} className="w-full py-3 bg-white border border-gray-200 text-gray-600 rounded-xl font-medium text-sm">Позже</button>
           </div>
-        )
-      }
+        </div>
+      )}
 
       {/* КАЛЕНДАРЬ */}
       <RentCalendarDrawer
@@ -1415,7 +1522,8 @@ export default function RentalCRM() {
             const startMs = new Date(startIso).getTime()
             const endMs = prev.tariff_type === 'day' ? startMs + 86_400_000 : prev.tariff_type === 'minute' ? startMs + 30 * 60_000 : startMs + 3_600_000
             return {
-              ...prev, type: 'products', bundle_id: '', bundle_quantity: 1,
+              ...prev,
+              type: 'products', bundle_id: '', bundle_quantity: 1,
               client_id: '', customer_name: '', customer_phone: '',
               start_time: startIso.slice(0, 16),
               end_time: new Date(endMs).toISOString().slice(0, 16),
@@ -1431,6 +1539,6 @@ export default function RentalCRM() {
           if (full) { openEditRental(full); setIsCalendarOpen(false) }
         }}
       />
-    </div >
+    </div>
   )
 }
