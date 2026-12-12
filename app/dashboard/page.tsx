@@ -148,6 +148,7 @@ export default function RentalCRM() {
     deposit_note: '',
   })
 
+  const [manualTotal, setManualTotal] = useState<string>('')
   const [manualOverdueAmount, setManualOverdueAmount] = useState<string>('')
   const [settingsForm, setSettingsForm] = useState<{ currency: Currency; timezone: string; full_name: string; phone: string }>({ currency: 'BYN', timezone: 'Europe/Minsk', full_name: '', phone: '' })
   const [isSavingSettings, setIsSavingSettings] = useState(false)
@@ -291,6 +292,7 @@ export default function RentalCRM() {
       items: [{ product_id: '', quantity: 1 }], appliedServices: [{ service_id: '', quantity: 1 }],
       discount_id: '', markup_id: '', deposit_note: '',
     })
+    setManualTotal('')
     setIsRentalModalOpen(true)
   }
   
@@ -307,6 +309,7 @@ export default function RentalCRM() {
       appliedServices: formServices.length > 0 ? formServices : [{ service_id: '', quantity: 1 }],
       discount_id: (r as any).discount_id || '', markup_id: (r as any).markup_id || '', deposit_note: '',
     })
+    setManualTotal('')
     setIsRentalModalOpen(true)
   }
 
@@ -383,8 +386,7 @@ export default function RentalCRM() {
     const headers = [{ key: 'name', label: 'Название' }, { key: 'sku', label: 'Артикул / Серийный номер' }, { key: 'qty', label: 'Количество' }, { key: 'tariff', label: 'Тариф' }]
     exportToCSV(dataToExport, 'Позиции', headers)
   }
-
-  const handleSaveService = async () => {
+    const handleSaveService = async () => {
     if (!session?.user || !serviceForm.name.trim()) return alert('Введите название')
     const price = Number(serviceForm.price)
     if (!price || price < 0) return alert('Введите цену')
@@ -493,7 +495,8 @@ export default function RentalCRM() {
     if (!session?.user || !confirm(`Удалить "${a.name}"?`)) return
     await supabase.from('discounts').delete().eq('id', a.id); loadData(session.user.id)
   }
-    const handleSaveRental = async () => {
+
+  const handleSaveRental = async () => {
     if (!session?.user || !rentalForm.start_time || !rentalForm.end_time) return alert('Укажите даты')
     const start = new Date(rentalForm.start_time).getTime()
     const end = new Date(rentalForm.end_time).getTime()
@@ -621,7 +624,8 @@ export default function RentalCRM() {
       markupAmount = calculateAdjustment(selectedMarkup, baseForDiscount)
     }
     
-    const finalTotal = totalBaseAmount + totalServicesAmount - discountAmount + markupAmount + (editingRental?.overdue_amount || 0)
+    const calculatedTotal = totalBaseAmount + totalServicesAmount - discountAmount + markupAmount + (editingRental?.overdue_amount || 0)
+    const finalTotal = manualTotal.trim() !== '' ? Number(manualTotal) : calculatedTotal
 
     const payload = {
       client_id: finalClientId, customer_name: finalName, customer_phone: finalPhone,
@@ -1502,6 +1506,35 @@ export default function RentalCRM() {
                 <p className="text-xs text-gray-500 mt-1">Не сохраняется в БД. Видно в карточке возврата.</p>
               </div>
 
+              {/* РУЧНОЙ ВВОД СУММЫ */}
+              <div className="border-t border-gray-100 pt-3">
+                <label className="flex items-center gap-3 cursor-pointer mb-2">
+                  <input 
+                    type="checkbox" 
+                    checked={manualTotal !== ''} 
+                    onChange={e => setManualTotal(e.target.checked ? '0' : '')} 
+                    className="w-5 h-5 rounded border-gray-300 text-blue-600 focus:ring-blue-500 shrink-0" 
+                  />
+                  <div>
+                    <div className="text-sm font-medium text-gray-900">Указать сумму вручную</div>
+                    <div className="text-xs text-gray-500">Игнорировать тарифы и ввести итоговую стоимость</div>
+                  </div>
+                </label>
+                {manualTotal !== '' && (
+                  <div className="mt-2 pl-8">
+                    <label className="text-xs font-medium text-gray-500 mb-1 block">Итоговая сумма ({currency})</label>
+                    <input 
+                      type="number" 
+                      step="0.01" 
+                      value={manualTotal} 
+                      onChange={e => setManualTotal(e.target.value)} 
+                      className="w-full bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-lg font-bold text-blue-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20" 
+                      placeholder="0.00"
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* ДОП. УСЛУГИ */}
               <div className="border-t border-gray-100 pt-3">
                 <label className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-1.5"><Briefcase size={16} className="text-emerald-600"/> Доп. услуги</label>
@@ -1618,6 +1651,7 @@ export default function RentalCRM() {
               discount_id: '', markup_id: '',
             }
           })
+          setManualTotal('')
           setIsCalendarOpen(false); setIsRentalModalOpen(true)
         }}
         onOpenRental={(rental) => {
