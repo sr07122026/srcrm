@@ -36,7 +36,7 @@ interface Profile {
   company_name?: string | null; unp?: string | null; legal_address?: string | null; bank_account?: string | null; bank_name?: string | null;
 }
 interface Client { id: string; name: string; phone: string | null; telegram: string | null; notes: string | null }
-interface Tariff { id: string; name: string; price_per_minute: number | null; price_per_hour: number | null; price_per_day: number | null; overdue_rate_per_minute: number | null }
+interface Tariff { id: string; name: string; price_per_minute: number | null; price_per_hour: number | null; price_per_day: number | null; overdue_rate_per_minute: number | null; min_duration: number | null }
 interface TariffPackage { id: string; tariff_id: string; type: 'hour' | 'day'; duration: number; price: number }
 interface Product { id: string; name: string; sku: string; total_quantity: number; tariff_id: string | null; status: ProductStatus; tariff?: Tariff }
 interface Adjustment { id: string; name: string; kind: AdjustKind; type: 'percent' | 'fixed'; value: number; is_active: boolean }
@@ -170,6 +170,11 @@ export default function RentalCRM() {
   })
   const [isSavingSettings, setIsSavingSettings] = useState(false)
 
+  const [exportStartDate, setExportStartDate] = useState('')
+  const [exportEndDate, setExportEndDate] = useState('')
+  const [sortField, setSortField] = useState<'date' | 'amount'>('date')
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc')
+
   useEffect(() => { setSearchQuery(''); setCurrentPage(1); setStatusFilter('all') }, [activeTab])
 
   useEffect(() => {
@@ -299,6 +304,13 @@ export default function RentalCRM() {
   const totalPages = Math.ceil(totalRentals / pageSize)
   const startIndex = (currentPage - 1) * pageSize
   const paginatedRentals = filteredRentals.slice(startIndex, startIndex + pageSize)
+  
+  const sortedRentals = [...paginatedRentals].sort((a, b) => {
+    if (sortField === 'amount') {
+      return sortDirection === 'asc' ? a.total_amount - b.total_amount : b.total_amount - a.total_amount
+    }
+    return sortDirection === 'asc' ? new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime() : new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+  })
 
   const filteredProducts = products.filter(p => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase()) || (p.sku && p.sku.toLowerCase().includes(searchQuery.toLowerCase())))
   const filteredClients = clients.filter(c => !searchQuery || c.name.toLowerCase().includes(searchQuery.toLowerCase()) || (c.phone && c.phone.toLowerCase().includes(searchQuery.toLowerCase())))
@@ -324,6 +336,12 @@ export default function RentalCRM() {
   const activeRentals = rentals.filter(r => r.status === 'active' || r.status === 'booked')
   const overdueRentals = activeRentals.filter(r => getOverdueDetails(r, now).minutes > 0)
 
+  const todayReturns = activeRentals.filter(r => {
+    const end = new Date(r.end_time)
+    const today = new Date()
+    return end.toDateString() === today.toDateString() && r.status === 'active'
+  })
+
   useEffect(() => {
     if (overdueRentals.length > 0 && !showOverdueAlert) {
       const timer = setTimeout(() => {
@@ -332,11 +350,10 @@ export default function RentalCRM() {
       return () => clearTimeout(timer)
     }
   }, [overdueRentals, showOverdueAlert])
-
-  const openNewProduct = () => { if (atProductLimit) return setIsProModalOpen(true); setEditingProduct(null); setProductForm({ status: 'available' }); setIsProductModalOpen(true) }
+    const openNewProduct = () => { if (atProductLimit) return setIsProModalOpen(true); setEditingProduct(null); setProductForm({ status: 'available' }); setIsProductModalOpen(true) }
   const openEditProduct = (p: Product) => { setEditingProduct(p); setProductForm({ name: p.name, sku: p.sku, total_quantity: p.total_quantity, tariff_id: p.tariff_id, status: p.status || 'available' }); setIsProductModalOpen(true) }
   const openNewTariff = () => { setEditingTariff(null); setTariffForm({}); setIsTariffModalOpen(true) }
-  const openEditTariff = (t: Tariff) => { setEditingTariff(t); setTariffForm({ name: t.name, price_per_minute: t.price_per_minute, price_per_hour: t.price_per_hour, price_per_day: t.price_per_day, overdue_rate_per_minute: t.overdue_rate_per_minute }); setIsTariffModalOpen(true) }
+  const openEditTariff = (t: Tariff) => { setEditingTariff(t); setTariffForm({ name: t.name, price_per_minute: t.price_per_minute, price_per_hour: t.price_per_hour, price_per_day: t.price_per_day, overdue_rate_per_minute: t.overdue_rate_per_minute, min_duration: t.min_duration }); setIsTariffModalOpen(true) }
   const openNewAdjustment = () => { setEditingAdjustment(null); setAdjustmentForm({ name: '', kind: 'discount', type: 'percent', value: '' }); setIsAdjustmentModalOpen(true) }
   const openEditAdjustment = (a: Adjustment) => { setEditingAdjustment(a); setAdjustmentForm({ name: a.name, kind: a.kind, type: a.type, value: String(a.value) }); setIsAdjustmentModalOpen(true) }
   
@@ -414,11 +431,17 @@ export default function RentalCRM() {
   const brokenProductsCount = products.filter(p => p.status === 'broken').length
 
   const handleExportRentals = () => {
-    const dataToExport = filteredRentals.map(r => ({
-      number: r.rental_number, customer: r.customer_name, phone: r.customer_phone,
-      status: r.status === 'completed' ? 'Завершен' : r.status === 'active' ? 'В работе' : r.status === 'booked' ? 'Бронь' : 'Просрочен',
-      start: r.start_time, end: r.end_time, amount: r.total_amount, discount: r.discount_amount, markup: r.markup_amount, payment_date: r.payment_date
-    }))
+    const dataToExport = filteredRentals
+      .filter(r => {
+        if (exportStartDate && new Date(r.start_time) < new Date(exportStartDate)) return false
+        if (exportEndDate && new Date(r.start_time) > new Date(exportEndDate)) return false
+        return true
+      })
+      .map(r => ({
+        number: r.rental_number, customer: r.customer_name, phone: r.customer_phone,
+        status: r.status === 'completed' ? 'Завершен' : r.status === 'active' ? 'В работе' : r.status === 'booked' ? 'Бронь' : 'Просрочен',
+        start: r.start_time, end: r.end_time, amount: r.total_amount, discount: r.discount_amount, markup: r.markup_amount, payment_date: r.payment_date
+      }))
     const headers = [
       { key: 'number', label: 'Номер аренды' }, { key: 'customer', label: 'Клиент' }, { key: 'phone', label: 'Телефон' },
       { key: 'status', label: 'Статус' }, { key: 'start', label: 'Начало' }, { key: 'end', label: 'Окончание' },
@@ -438,7 +461,8 @@ export default function RentalCRM() {
     const headers = [{ key: 'name', label: 'Название' }, { key: 'sku', label: 'Артикул / Серийный номер' }, { key: 'qty', label: 'Количество' }, { key: 'tariff', label: 'Тариф' }]
     exportToCSV(dataToExport, 'Позиции', headers)
   }
-    const handleSaveService = async () => {
+
+  const handleSaveService = async () => {
     if (!session?.user || !serviceForm.name.trim()) return alert('Введите название')
     const price = Number(serviceForm.price)
     if (!price || price < 0) return alert('Введите цену')
@@ -508,7 +532,15 @@ export default function RentalCRM() {
 
   const handleSaveTariff = async () => {
     if (!session?.user || !tariffForm.name) return alert('Введите название')
-    const payload = { name: tariffForm.name, price_per_minute: tariffForm.price_per_minute || 0, price_per_hour: tariffForm.price_per_hour || 0, price_per_day: tariffForm.price_per_day || 0, overdue_rate_per_minute: tariffForm.overdue_rate_per_minute || 0, user_id: session.user.id }
+    const payload = { 
+      name: tariffForm.name, 
+      price_per_minute: tariffForm.price_per_minute || 0, 
+      price_per_hour: tariffForm.price_per_hour || 0, 
+      price_per_day: tariffForm.price_per_day || 0, 
+      overdue_rate_per_minute: tariffForm.overdue_rate_per_minute || 0,
+      min_duration: tariffForm.min_duration || 0,
+      user_id: session.user.id 
+    }
     const { error } = editingTariff ? await supabase.from('tariffs').update(payload).eq('id', editingTariff.id) : await supabase.from('tariffs').insert(payload)
     if (error) alert('Ошибка: ' + error.message)
     else { setIsTariffModalOpen(false); setEditingTariff(null); setTariffForm({}); loadData(session.user.id) }
@@ -551,8 +583,7 @@ export default function RentalCRM() {
     if (!session?.user || !confirm(`Удалить "${a.name}"?`)) return
     await supabase.from('discounts').delete().eq('id', a.id); loadData(session.user.id)
   }
-
-  const handleSaveRental = async () => {
+    const handleSaveRental = async () => {
     if (!session?.user || !rentalForm.start_time || !rentalForm.end_time) return alert('Укажите даты')
     const start = new Date(rentalForm.start_time).getTime()
     const end = new Date(rentalForm.end_time).getTime()
@@ -612,12 +643,18 @@ export default function RentalCRM() {
         }
         
         let itemBaseAmount = 0
+        let itemDuration = durationUnits
         
+        // Учитываем минимальное время по тарифу
+        if (product.tariff && product.tariff.min_duration && itemDuration < product.tariff.min_duration) {
+          itemDuration = product.tariff.min_duration
+        }
+
         if (product.tariff_id) {
           const pkgs = tariffPackages.filter(p => p.tariff_id === product.tariff_id && p.type === rentalForm.tariff_type)
             .sort((a, b) => b.duration - a.duration)
             
-          let remainingUnits = durationUnits
+          let remainingUnits = itemDuration
           
           for (const pkg of pkgs) {
             if (remainingUnits >= pkg.duration) {
@@ -639,7 +676,7 @@ export default function RentalCRM() {
           if (rentalForm.tariff_type === 'minute') baseRate = product.tariff.price_per_minute || 0
           else if (rentalForm.tariff_type === 'hour') baseRate = product.tariff.price_per_hour || 0
           else baseRate = product.tariff.price_per_day || 0
-          itemBaseAmount = baseRate * durationUnits
+          itemBaseAmount = baseRate * itemDuration
         }
 
         totalBaseAmount += itemBaseAmount * item.quantity
@@ -719,6 +756,9 @@ export default function RentalCRM() {
   }
 
   const handleDeleteRental = async (r: Rental) => {
+    if (r.status === 'completed') {
+      return alert('Нельзя удалить завершенную аренду. Она влияет на выручку в аналитике.')
+    }
     if (!session?.user || !confirm(`Удалить аренду #${r.rental_number}?`)) return
     await supabase.from('rentals').delete().eq('id', r.id); loadData(session.user.id)
   }
@@ -870,6 +910,11 @@ export default function RentalCRM() {
             <span className="ml-2">{TAB_LABELS[activeTab]}</span>
           </div>
           <div className="flex items-center gap-3">
+            {todayReturns.length > 0 && (
+              <div className="hidden sm:flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 px-2 py-1 rounded-full border border-amber-200">
+                <Clock size={12} /> Сегодня вернуть: {todayReturns.length}
+              </div>
+            )}
             {!isPro && <button onClick={() => setIsProModalOpen(true)} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-gradient-to-r from-amber-400 to-yellow-500 text-white shadow-sm"><Crown size={14} /> PRO</button>}
             <button 
               onClick={() => { setActiveTab('orders'); setStatusFilter('overdue'); }} 
@@ -1177,9 +1222,15 @@ export default function RentalCRM() {
                       </button>
                     ))}
                   </div>
-                  <button onClick={handleExportRentals} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-sm font-medium hover:bg-emerald-100 transition shadow-sm">
-                    <Download size={18} /> Экспорт аренд в Excel
-                  </button>
+                  
+                  <div className="flex items-center gap-2">
+                    <input type="date" value={exportStartDate} onChange={e => setExportStartDate(e.target.value)} className="bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                    <span className="text-gray-400">—</span>
+                    <input type="date" value={exportEndDate} onChange={e => setExportEndDate(e.target.value)} className="bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                    <button onClick={handleExportRentals} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-sm font-medium hover:bg-emerald-100 transition shadow-sm">
+                      <Download size={18} /> Экспорт аренд в Excel
+                    </button>
+                  </div>
                 </div>
 
                 {selectedRentals.length > 0 && (
@@ -1210,11 +1261,11 @@ export default function RentalCRM() {
                         <th className="px-2 md:px-6 py-3 font-medium text-xs md:text-sm">Статус</th>
                         <th className="px-2 md:px-6 py-3 font-medium text-xs md:text-sm">Клиент</th>
                         <th className="hidden lg:table-cell px-6 py-3 font-medium text-xs md:text-sm">Состав</th>
-                        <th className="px-2 md:px-6 py-3 font-medium text-xs md:text-sm">Итого</th>
+                        <th onClick={() => { setSortField('amount'); setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc') }} className="px-2 md:px-6 py-3 font-medium text-xs md:text-sm cursor-pointer hover:text-blue-600 transition">Итого {sortField === 'amount' && (sortDirection === 'asc' ? '↑' : '↓')}</th>
                         <th className="px-2 md:px-6 py-3 font-medium text-xs md:text-sm text-right">Действия</th>
                       </tr></thead>
                       <tbody className="divide-y divide-gray-100">
-                        {paginatedRentals.map(rental => {
+                        {sortedRentals.map(rental => {
                           const isOverdue = getOverdueDetails(rental, now).minutes > 0
                           const hasD = (rental.discount_amount || 0) > 0
                           const hasM = (rental.markup_amount || 0) > 0
@@ -1283,10 +1334,26 @@ export default function RentalCRM() {
                                     rel="noreferrer"
                                     title="Печать договора"
                                     className="p-1.5 text-gray-400 hover:text-gray-900 hover:bg-gray-100 rounded-lg"
+                                    onClick={(e) => {
+                                      if (!profile?.company_name || !profile?.unp) {
+                                        e.preventDefault()
+                                        alert('Пожалуйста, заполните реквизиты компании в настройках перед печатью.')
+                                      }
+                                    }}
                                   >
                                     <Printer size={14} />
                                   </a>
                                   
+                                  <a 
+                                    href={`/dashboard/print?id=${rental.id}&type=receipt`} 
+                                    target="_blank" 
+                                    rel="noreferrer"
+                                    title="Печать чека"
+                                    className="p-1.5 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg"
+                                  >
+                                    <FileText size={14} />
+                                  </a>
+
                                   <button onClick={() => handleDeleteRental(rental)} className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg" title="Удалить"><Trash2 size={14} /></button>
                                 </div>
                               </td>
@@ -1366,6 +1433,7 @@ export default function RentalCRM() {
                           <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Час:</span><span className="font-medium">{t.price_per_hour ? fmtMoney(t.price_per_hour) : '—'}</span></div>
                           <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Сутки:</span><span className="font-medium">{t.price_per_day ? fmtMoney(t.price_per_day) : '—'}</span></div>
                           <div className="flex justify-between pt-1"><span className="text-red-500">Штраф:</span><span className="font-medium text-red-500">{t.overdue_rate_per_minute ? fmtMoney(t.overdue_rate_per_minute) + '/мин' : '—'}</span></div>
+                          {t.min_duration && <div className="flex justify-between pt-1 border-t border-gray-100"><span className="text-blue-500">Мин. время:</span><span className="font-medium text-blue-600">{t.min_duration} мин</span></div>}
                         </div>
                         {pkgs.length > 0 && (
                           <div className="bg-gray-50 rounded-lg p-2 text-xs">
@@ -1526,6 +1594,7 @@ export default function RentalCRM() {
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Цена за минуту ({currency})</label><input type="number" step="0.01" value={tariffForm.price_per_minute ?? ''} onChange={e => setTariffForm({ ...tariffForm, price_per_minute: e.target.value ? Number(e.target.value) : undefined })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Цена за час ({currency})</label><input type="number" step="0.01" value={tariffForm.price_per_hour ?? ''} onChange={e => setTariffForm({ ...tariffForm, price_per_hour: e.target.value ? Number(e.target.value) : undefined })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
               <div><label className="text-sm font-medium text-gray-700 mb-1 block">Цена за сутки ({currency})</label><input type="number" step="0.01" value={tariffForm.price_per_day ?? ''} onChange={e => setTariffForm({ ...tariffForm, price_per_day: e.target.value ? Number(e.target.value) : undefined })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
+              <div><label className="text-sm font-medium text-gray-700 mb-1 block">Мин. время (мин)</label><input type="number" step="1" value={tariffForm.min_duration ?? 0} onChange={e => setTariffForm({ ...tariffForm, min_duration: Number(e.target.value) })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" /></div>
               <div><label className="text-sm font-medium text-red-600 mb-1 block">Штраф за 1 мин. просрочки</label><input type="number" step="0.01" value={tariffForm.overdue_rate_per_minute ?? ''} onChange={e => setTariffForm({ ...tariffForm, overdue_rate_per_minute: e.target.value ? Number(e.target.value) : undefined })} className="w-full bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-sm text-red-900" /></div>
             </div>
             <div className="flex gap-3 mt-6 sm:mt-8"><button onClick={() => setIsTariffModalOpen(false)} className="flex-1 py-2.5 bg-white border border-gray-300 rounded-lg text-gray-700 font-medium text-sm">Отмена</button><button onClick={handleSaveTariff} className="flex-1 py-2.5 bg-blue-600 rounded-lg text-white font-medium text-sm">{editingTariff ? 'Сохранить' : 'Создать'}</button></div>

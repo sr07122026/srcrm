@@ -13,6 +13,9 @@ const supabase = createClient(
 function PrintContent() {
   const searchParams = useSearchParams()
   const rentalId = searchParams.get('id')
+  const type = searchParams.get('type')
+  const isReceipt = type === 'receipt'
+
   const [rental, setRental] = useState<any>(null)
   const [profile, setProfile] = useState<any>(null)
   const [loading, setLoading] = useState(true)
@@ -73,7 +76,7 @@ function PrintContent() {
             <Box size={40} />
             <div>
               <h1 className="text-2xl font-bold uppercase tracking-wider">ПрокатPRO</h1>
-              <p className="text-xs text-gray-600">Акт приема-передачи имущества</p>
+              <p className="text-xs text-gray-600">{isReceipt ? 'Чек об аренде' : 'Акт приема-передачи имущества'}</p>
             </div>
           </div>
           <div className="text-right text-sm">
@@ -82,17 +85,19 @@ function PrintContent() {
           </div>
         </div>
 
-        <div className="mb-8">
-          <div className="text-xs uppercase font-bold mb-2">Арендодатель (Исполнитель):</div>
-          <div className="text-sm space-y-1">
-            <p>Компания: <span className="font-medium">{profile?.company_name || profile?.full_name || 'ПрокатPRO'}</span></p>
-            {profile?.unp && <p>УНП / ИНН: {profile.unp}</p>}
-            {profile?.legal_address && <p>Адрес: {profile.legal_address}</p>}
-            {profile?.phone && <p>Телефон: {profile.phone}</p>}
-            {profile?.email && <p>Email: {profile.email}</p>}
-            {profile?.bank_account && <p>Р/с: {profile.bank_account} {profile.bank_name && `в ${profile.bank_name}`}</p>}
+        {!isReceipt && (
+          <div className="mb-8">
+            <div className="text-xs uppercase font-bold mb-2">Арендодатель (Исполнитель):</div>
+            <div className="text-sm space-y-1">
+              <p>Компания: <span className="font-medium">{profile?.company_name || profile?.full_name || 'ПрокатPRO'}</span></p>
+              {profile?.unp && <p>УНП / ИНН: {profile.unp}</p>}
+              {profile?.legal_address && <p>Адрес: {profile.legal_address}</p>}
+              {profile?.phone && <p>Телефон: {profile.phone}</p>}
+              {profile?.email && <p>Email: {profile.email}</p>}
+              {profile?.bank_account && <p>Р/с: {profile.bank_account} {profile.bank_name && `в ${profile.bank_name}`}</p>}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="mb-8">
           <div className="text-xs uppercase font-bold mb-2">Арендатор (Клиент):</div>
@@ -185,20 +190,22 @@ function PrintContent() {
           </div>
         </div>
 
-        <div className="mt-20 pt-10 border-t border-gray-300 print:border-black">
-          <div className="grid grid-cols-2 gap-12">
-            <div>
-              <p className="text-sm font-bold mb-6">Арендодатель:</p>
-              <div className="border-b border-black w-full mb-1"></div>
-              <p className="text-xs text-gray-500">Подпись / ФИО</p>
-            </div>
-            <div>
-              <p className="text-sm font-bold mb-6">Арендатор (Клиент):</p>
-              <div className="border-b border-black w-full mb-1"></div>
-              <p className="text-xs text-gray-500">Подпись / Расшифровка</p>
+        {!isReceipt && (
+          <div className="mt-20 pt-10 border-t border-gray-300 print:border-black">
+            <div className="grid grid-cols-2 gap-12">
+              <div>
+                <p className="text-sm font-bold mb-6">Арендодатель:</p>
+                <div className="border-b border-black w-full mb-1"></div>
+                <p className="text-xs text-gray-500">Подпись / ФИО</p>
+              </div>
+              <div>
+                <p className="text-sm font-bold mb-6">Арендатор (Клиент):</p>
+                <div className="border-b border-black w-full mb-1"></div>
+                <p className="text-xs text-gray-500">Подпись / Расшифровка</p>
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         <div className="absolute bottom-4 left-0 w-full text-center text-[10px] text-gray-400 print:text-gray-600">
           Сформировано в CRM ПрокатPRO
