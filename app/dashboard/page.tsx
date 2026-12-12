@@ -90,7 +90,6 @@ export default function RentalCRM() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
-  // Пагинация
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
 
@@ -234,7 +233,6 @@ export default function RentalCRM() {
     return r.customer_name.toLowerCase().includes(q) || (r.customer_phone && r.customer_phone.toLowerCase().includes(q)) || hasMatchingProduct || hasMatchingService || matchesBundle || r.rental_number.toString().includes(q)
   })
 
-  // Пагинация
   const totalRentals = filteredRentals.length
   const totalPages = Math.ceil(totalRentals / pageSize)
   const startIndex = (currentPage - 1) * pageSize
@@ -495,8 +493,7 @@ export default function RentalCRM() {
     if (!session?.user || !confirm(`Удалить "${a.name}"?`)) return
     await supabase.from('discounts').delete().eq('id', a.id); loadData(session.user.id)
   }
-
-  const handleSaveRental = async () => {
+    const handleSaveRental = async () => {
     if (!session?.user || !rentalForm.start_time || !rentalForm.end_time) return alert('Укажите даты')
     const start = new Date(rentalForm.start_time).getTime()
     const end = new Date(rentalForm.end_time).getTime()
@@ -757,19 +754,9 @@ export default function RentalCRM() {
           <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6">
             
             {activeTab !== 'settings' && (
-              <div className="space-y-3">
-                <div className="flex gap-2 overflow-x-auto pb-2 -mx-3 px-3 sm:mx-0 sm:px-0 md:flex-wrap md:overflow-visible">
-                  <button onClick={openNewProduct} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Plus size={14} className="text-blue-600 shrink-0" /> Позиция</button>
-                  <button onClick={openNewBundle} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Package size={14} className="text-blue-600 shrink-0" /> Комплект</button>
-                  <button onClick={openNewService} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Briefcase size={14} className="text-blue-600 shrink-0" /> Услуга</button>
-                  <button onClick={openNewTariff} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Tag size={14} className="text-blue-600 shrink-0" /> Тариф</button>
-                  <button onClick={openNewClient} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Users size={14} className="text-blue-600 shrink-0" /> Клиент</button>
-                  <button onClick={openNewAdjustment} className="shrink-0 flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 sm:py-2.5 bg-white border border-gray-200 rounded-xl shadow-sm text-xs sm:text-sm font-medium text-gray-700 hover:bg-gray-50 transition"><Percent size={14} className="text-blue-600 shrink-0" /> Скидка/наценка</button>
-                </div>
-                <div className="relative w-full md:w-72 md:ml-auto">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                  <input type="text" placeholder="Поиск..." value={searchQuery} onChange={e => { setSearchQuery(e.target.value); setCurrentPage(1) }} className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500" />
-                </div>
+              <div className="relative w-full sm:w-72 ml-auto mb-4">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
+                <input type="text" placeholder="Поиск..." value={searchQuery} onChange={e => { setSearchQuery(e.target.value); setCurrentPage(1) }} className="w-full pl-10 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-sm" />
               </div>
             )}
 
@@ -843,6 +830,12 @@ export default function RentalCRM() {
             {/* КЛИЕНТЫ */}
             {activeTab === 'clients' && (
               <div className="space-y-4">
+                <div className="flex justify-between items-center mb-4">
+                  <h2 className="text-lg font-bold text-gray-900">Список клиентов</h2>
+                  <button onClick={openNewClient} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition shadow-sm">
+                    <Plus size={16} /> Добавить клиента
+                  </button>
+                </div>
                 <div className="flex justify-end">
                   <button onClick={handleExportClients} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs sm:text-sm font-medium hover:bg-emerald-100 transition">
                     <Download size={16} /> Экспорт клиентов
@@ -885,68 +878,84 @@ export default function RentalCRM() {
 
             {/* УСЛУГИ */}
             {activeTab === 'services' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
-                {filteredServices.map(s => (
-                  <div key={s.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm hover:shadow-md transition flex flex-col">
-                    <div className="flex justify-between items-start mb-3">
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-500 text-white flex items-center justify-center shrink-0"><Briefcase size={22} /></div>
-                        <div className="min-w-0">
-                          <h3 className="font-bold text-gray-900 text-base md:text-lg truncate">{s.name}</h3>
-                          <p className="text-sm text-emerald-600 font-bold break-words">{fmtMoney(s.price)}</p>
+              <div className="space-y-4">
+                <div className="flex justify-between items-center mb-4">
+                  <h2 className="text-lg font-bold text-gray-900">Услуги</h2>
+                  <button onClick={openNewService} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition shadow-sm">
+                    <Plus size={16} /> Добавить услугу
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+                  {filteredServices.map(s => (
+                    <div key={s.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm hover:shadow-md transition flex flex-col">
+                      <div className="flex justify-between items-start mb-3">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-500 text-white flex items-center justify-center shrink-0"><Briefcase size={22} /></div>
+                          <div className="min-w-0">
+                            <h3 className="font-bold text-gray-900 text-base md:text-lg truncate">{s.name}</h3>
+                            <p className="text-sm text-emerald-600 font-bold break-words">{fmtMoney(s.price)}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button onClick={() => openEditService(s)} title="Редактировать" className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"><Pencil size={14} /></button>
+                          <button onClick={() => handleDeleteService(s)} title="Удалить" className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"><Trash2 size={14} /></button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button onClick={() => openEditService(s)} title="Редактировать" className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"><Pencil size={14} /></button>
-                        <button onClick={() => handleDeleteService(s)} title="Удалить" className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"><Trash2 size={14} /></button>
-                      </div>
                     </div>
-                  </div>
-                ))}
-                {filteredServices.length === 0 && <div className="col-span-full text-center text-gray-500 py-12 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Услуг пока нет.</div>}
+                  ))}
+                  {filteredServices.length === 0 && <div className="col-span-full text-center text-gray-500 py-12 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Услуг пока нет.</div>}
+                </div>
               </div>
             )}
 
             {/* КОМПЛЕКТЫ */}
             {activeTab === 'bundles' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
-                {filteredBundles.map(b => {
-                  const items = bundleItems.filter(bi => bi.bundle_id === b.id)
-                  const activeCnt = rentals.filter(r => r.bundle_id === b.id && ['active', 'booked'].includes(r.status)).length
-                  return (
-                    <div key={b.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm hover:shadow-md transition flex flex-col">
-                      <div className="flex justify-between items-start mb-3">
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-purple-500 to-pink-500 text-white flex items-center justify-center shrink-0"><Package size={22} /></div>
-                          <div className="min-w-0">
-                            <h3 className="font-bold text-gray-900 text-base md:text-lg truncate">{b.name}</h3>
-                            <p className="text-sm text-emerald-600 font-bold break-words">{fmtMoney(b.price)}</p>
+              <div className="space-y-4">
+                <div className="flex justify-between items-center mb-4">
+                  <h2 className="text-lg font-bold text-gray-900">Комплекты</h2>
+                  <button onClick={openNewBundle} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition shadow-sm">
+                    <Plus size={16} /> Добавить комплект
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+                  {filteredBundles.map(b => {
+                    const items = bundleItems.filter(bi => bi.bundle_id === b.id)
+                    const activeCnt = rentals.filter(r => r.bundle_id === b.id && ['active', 'booked'].includes(r.status)).length
+                    return (
+                      <div key={b.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm hover:shadow-md transition flex flex-col">
+                        <div className="flex justify-between items-start mb-3">
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-purple-500 to-pink-500 text-white flex items-center justify-center shrink-0"><Package size={22} /></div>
+                            <div className="min-w-0">
+                              <h3 className="font-bold text-gray-900 text-base md:text-lg truncate">{b.name}</h3>
+                              <p className="text-sm text-emerald-600 font-bold break-words">{fmtMoney(b.price)}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button onClick={() => openEditBundle(b)} title="Редактировать" className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"><Pencil size={14} /></button>
+                            <button onClick={() => handleDeleteBundle(b)} title="Удалить" className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"><Trash2 size={14} /></button>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button onClick={() => openEditBundle(b)} title="Редактировать" className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"><Pencil size={14} /></button>
-                          <button onClick={() => handleDeleteBundle(b)} title="Удалить" className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"><Trash2 size={14} /></button>
+                        <div className="bg-gray-50 p-2.5 rounded-lg mb-3">
+                          <div className="text-xs font-semibold text-gray-700 mb-1">В составе ({items.length}):</div>
+                          <ul className="text-xs text-gray-600 space-y-0.5">
+                            {items.slice(0, 5).map(bi => {
+                              const p = products.find(prod => prod.id === bi.product_id)
+                              return <li key={bi.id}>• {p?.name || 'Удалён'} × {bi.quantity}</li>
+                            })}
+                            {items.length > 5 && <li className="text-gray-400">...и ещё {items.length - 5}</li>}
+                          </ul>
+                        </div>
+                        {b.notes && <p className="text-xs text-gray-500 mb-2 line-clamp-2">{b.notes}</p>}
+                        <div className="mt-auto pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
+                          <span className="text-xs text-gray-500 truncate">{activeCnt > 0 ? `В аренде: ${activeCnt}` : 'Не сдаётся сейчас'}</span>
+                          <button onClick={() => openNewRental()} className="shrink-0 text-xs font-medium text-blue-600 hover:text-blue-800 flex items-center gap-1"><Play size={12} /> Сдать</button>
                         </div>
                       </div>
-                      <div className="bg-gray-50 p-2.5 rounded-lg mb-3">
-                        <div className="text-xs font-semibold text-gray-700 mb-1">В составе ({items.length}):</div>
-                        <ul className="text-xs text-gray-600 space-y-0.5">
-                          {items.slice(0, 5).map(bi => {
-                            const p = products.find(prod => prod.id === bi.product_id)
-                            return <li key={bi.id}>• {p?.name || 'Удалён'} × {bi.quantity}</li>
-                          })}
-                          {items.length > 5 && <li className="text-gray-400">...и ещё {items.length - 5}</li>}
-                        </ul>
-                      </div>
-                      {b.notes && <p className="text-xs text-gray-500 mb-2 line-clamp-2">{b.notes}</p>}
-                      <div className="mt-auto pt-2 border-t border-gray-100 flex items-center justify-between gap-2">
-                        <span className="text-xs text-gray-500 truncate">{activeCnt > 0 ? `В аренде: ${activeCnt}` : 'Не сдаётся сейчас'}</span>
-                        <button onClick={() => openNewRental()} className="shrink-0 text-xs font-medium text-blue-600 hover:text-blue-800 flex items-center gap-1"><Play size={12} /> Сдать</button>
-                      </div>
-                    </div>
-                  )
-                })}
-                {filteredBundles.length === 0 && <div className="col-span-full text-center text-gray-500 py-12 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Комплектов пока нет. Создайте первый!</div>}
+                    )
+                  })}
+                  {filteredBundles.length === 0 && <div className="col-span-full text-center text-gray-500 py-12 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Комплектов пока нет. Создайте первый!</div>}
+                </div>
               </div>
             )}
 
@@ -1087,6 +1096,12 @@ export default function RentalCRM() {
             {/* ИНВЕНТАРЬ */}
             {activeTab === 'inventory' && (
               <div className="space-y-4">
+                <div className="flex justify-between items-center mb-4">
+                  <h2 className="text-lg font-bold text-gray-900">Инвентарь</h2>
+                  <button onClick={openNewProduct} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition shadow-sm">
+                    <Plus size={16} /> Добавить позицию
+                  </button>
+                </div>
                 <div className="flex justify-end">
                   <button onClick={handleExportProducts} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs sm:text-sm font-medium hover:bg-emerald-100 transition">
                     <Download size={16} /> Экспорт позиций
@@ -1117,53 +1132,69 @@ export default function RentalCRM() {
 
             {/* ТАРИФЫ */}
             {activeTab === 'tariffs' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
-                {tariffs.map(t => {
-                  const pkgs = tariffPackages.filter(p => p.tariff_id === t.id)
-                  return (
-                    <div key={t.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm">
-                      <div className="flex justify-between items-start mb-3"><h3 className="font-bold text-gray-900 text-base md:text-lg truncate pr-2">{t.name}</h3><div className="flex gap-1 shrink-0"><button onClick={() => openEditTariff(t)} className="p-1.5 text-gray-400 hover:text-blue-600"><Pencil size={14} /></button><button onClick={() => handleDeleteTariff(t)} className="p-1.5 text-gray-400 hover:text-rose-600"><Trash2 size={14} /></button></div></div>
-                      <div className="space-y-1.5 text-sm mb-3">
-                        <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Мин:</span><span className="font-medium">{t.price_per_minute ? fmtMoney(t.price_per_minute) : '—'}</span></div>
-                        <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Час:</span><span className="font-medium">{t.price_per_hour ? fmtMoney(t.price_per_hour) : '—'}</span></div>
-                        <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Сутки:</span><span className="font-medium">{t.price_per_day ? fmtMoney(t.price_per_day) : '—'}</span></div>
-                        <div className="flex justify-between pt-1"><span className="text-red-500">Штраф:</span><span className="font-medium text-red-500">{t.overdue_rate_per_minute ? fmtMoney(t.overdue_rate_per_minute) + '/мин' : '—'}</span></div>
-                      </div>
-                      {pkgs.length > 0 && (
-                        <div className="bg-gray-50 rounded-lg p-2 text-xs">
-                          <div className="font-semibold text-gray-700 mb-1">Пакеты:</div>
-                          <ul className="space-y-0.5 text-gray-600">
-                            {pkgs.map(p => (
-                              <li key={p.id}>{p.duration} {p.type === 'hour' ? 'ч' : 'сут.'} — {fmtMoney(p.price)}</li>
-                            ))}
-                          </ul>
+              <div className="space-y-4">
+                <div className="flex justify-between items-center mb-4">
+                  <h2 className="text-lg font-bold text-gray-900">Тарифы</h2>
+                  <button onClick={openNewTariff} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition shadow-sm">
+                    <Plus size={16} /> Добавить тариф
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+                  {tariffs.map(t => {
+                    const pkgs = tariffPackages.filter(p => p.tariff_id === t.id)
+                    return (
+                      <div key={t.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm">
+                        <div className="flex justify-between items-start mb-3"><h3 className="font-bold text-gray-900 text-base md:text-lg truncate pr-2">{t.name}</h3><div className="flex gap-1 shrink-0"><button onClick={() => openEditTariff(t)} className="p-1.5 text-gray-400 hover:text-blue-600"><Pencil size={14} /></button><button onClick={() => handleDeleteTariff(t)} className="p-1.5 text-gray-400 hover:text-rose-600"><Trash2 size={14} /></button></div></div>
+                        <div className="space-y-1.5 text-sm mb-3">
+                          <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Мин:</span><span className="font-medium">{t.price_per_minute ? fmtMoney(t.price_per_minute) : '—'}</span></div>
+                          <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Час:</span><span className="font-medium">{t.price_per_hour ? fmtMoney(t.price_per_hour) : '—'}</span></div>
+                          <div className="flex justify-between border-b border-gray-100 pb-1"><span className="text-gray-500">Сутки:</span><span className="font-medium">{t.price_per_day ? fmtMoney(t.price_per_day) : '—'}</span></div>
+                          <div className="flex justify-between pt-1"><span className="text-red-500">Штраф:</span><span className="font-medium text-red-500">{t.overdue_rate_per_minute ? fmtMoney(t.overdue_rate_per_minute) + '/мин' : '—'}</span></div>
                         </div>
-                      )}
-                    </div>
-                  )
-                })}
-                {tariffs.length === 0 && <div className="col-span-full text-center text-gray-500 py-8 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Тарифов пока нет</div>}
+                        {pkgs.length > 0 && (
+                          <div className="bg-gray-50 rounded-lg p-2 text-xs">
+                            <div className="font-semibold text-gray-700 mb-1">Пакеты:</div>
+                            <ul className="space-y-0.5 text-gray-600">
+                              {pkgs.map(p => (
+                                <li key={p.id}>{p.duration} {p.type === 'hour' ? 'ч' : 'сут.'} — {fmtMoney(p.price)}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                  {tariffs.length === 0 && <div className="col-span-full text-center text-gray-500 py-8 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Тарифов пока нет</div>}
+                </div>
               </div>
             )}
 
             {/* СКИДКИ */}
             {activeTab === 'adjustments' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
-                {adjustments.map(a => {
-                  const isD = a.kind === 'discount'
-                  return (
-                    <div key={a.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm">
-                      <div className="flex justify-between items-start mb-3">
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isD ? (a.type === 'percent' ? 'bg-purple-100 text-purple-600' : 'bg-emerald-100 text-emerald-600') : 'bg-orange-100 text-orange-600'}`}>{isD ? (a.type === 'percent' ? <Percent size={20} /> : <Ticket size={20} />) : <TrendingUp size={20} />}</div>
-                        <div className="flex gap-1"><button onClick={() => openEditAdjustment(a)} className="p-1.5 text-gray-400 hover:text-blue-600"><Pencil size={14} /></button><button onClick={() => handleDeleteAdjustment(a)} className="p-1.5 text-gray-400 hover:text-rose-600"><Trash2 size={14} /></button></div>
+              <div className="space-y-4">
+                <div className="flex justify-between items-center mb-4">
+                  <h2 className="text-lg font-bold text-gray-900">Скидки и наценки</h2>
+                  <button onClick={openNewAdjustment} className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-medium hover:bg-blue-700 transition shadow-sm">
+                    <Plus size={16} /> Добавить
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+                  {adjustments.map(a => {
+                    const isD = a.kind === 'discount'
+                    return (
+                      <div key={a.id} className="bg-white border border-gray-200 rounded-xl p-4 md:p-5 shadow-sm">
+                        <div className="flex justify-between items-start mb-3">
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isD ? (a.type === 'percent' ? 'bg-purple-100 text-purple-600' : 'bg-emerald-100 text-emerald-600') : 'bg-orange-100 text-orange-600'}`}>{isD ? (a.type === 'percent' ? <Percent size={20} /> : <Ticket size={20} />) : <TrendingUp size={20} />}</div>
+                          <div className="flex gap-1"><button onClick={() => openEditAdjustment(a)} className="p-1.5 text-gray-400 hover:text-blue-600"><Pencil size={14} /></button><button onClick={() => handleDeleteAdjustment(a)} className="p-1.5 text-gray-400 hover:text-rose-600"><Trash2 size={14} /></button></div>
+                        </div>
+                        <div className="text-[11px] font-semibold uppercase tracking-wider mb-1" style={{color: isD ? '#9333ea' : '#ea580c'}}>{isD ? 'Скидка' : 'Наценка'}</div>
+                        <h3 className="font-bold text-gray-900 text-base md:text-lg mb-1 truncate">{a.name}</h3>
+                        <div className={`text-xl md:text-2xl font-bold break-words ${isD ? 'text-emerald-600' : 'text-orange-600'}`}>{isD ? '−' : '+'}{a.type === 'percent' ? `${a.value}%` : fmtMoney(a.value)}</div>
                       </div>
-                      <div className="text-[11px] font-semibold uppercase tracking-wider mb-1" style={{color: isD ? '#9333ea' : '#ea580c'}}>{isD ? 'Скидка' : 'Наценка'}</div>
-                      <h3 className="font-bold text-gray-900 text-base md:text-lg mb-1 truncate">{a.name}</h3>
-                      <div className={`text-xl md:text-2xl font-bold break-words ${isD ? 'text-emerald-600' : 'text-orange-600'}`}>{isD ? '−' : '+'}{a.type === 'percent' ? `${a.value}%` : fmtMoney(a.value)}</div>
-                    </div>
-                  )
-                })}
-                {adjustments.length === 0 && <div className="col-span-full text-center text-gray-500 py-8 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Скидок и наценок пока нет</div>}
+                    )
+                  })}
+                  {adjustments.length === 0 && <div className="col-span-full text-center text-gray-500 py-8 bg-white border border-dashed border-gray-300 rounded-2xl text-sm">Скидок и наценок пока нет</div>}
+                </div>
               </div>
             )}
           </div>
