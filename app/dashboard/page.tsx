@@ -94,7 +94,7 @@ export default function RentalCRM() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'overdue' | 'completed' | 'booked'>('all')
-
+  const [selectedRentals, setSelectedRentals] = useState<string[]>([])
   const [showOverdueAlert, setShowOverdueAlert] = useState(false)
 
   const [currentPage, setCurrentPage] = useState(1)
@@ -127,6 +127,9 @@ export default function RentalCRM() {
   const [returnRental, setReturnRental] = useState<Rental | null>(null)
   const [isProModalOpen, setIsProModalOpen] = useState(false)
   const [isCalendarOpen, setIsCalendarOpen] = useState(false)
+  const [isExtendModalOpen, setIsExtendModalOpen] = useState(false)
+  const [extendRental, setExtendRental] = useState<Rental | null>(null)
+  const [newEndTime, setNewEndTime] = useState('')
 
   // Редактирование
   const [editingTariff, setEditingTariff] = useState<Tariff | null>(null)
@@ -180,6 +183,15 @@ export default function RentalCRM() {
     })
     return () => authListener.subscription.unsubscribe()
   }, [router])
+
+  // Автообновление
+  useEffect(() => {
+    if (!session?.user) return
+    const interval = setInterval(() => {
+      loadData(session.user.id)
+    }, 30000)
+    return () => clearInterval(interval)
+  }, [session])
 
   const loadData = async (userId: string) => {
     setLoading(true)
@@ -450,6 +462,10 @@ export default function RentalCRM() {
     else { setIsClientModalOpen(false); setEditingClient(null); setClientForm({ name: '', phone: '', telegram: '', notes: '' }); loadData(session.user.id) }
   }
   const handleDeleteClient = async (c: Client) => {
+    const activeRentals = rentals.filter(r => r.client_id === c.id && ['active', 'booked'].includes(r.status))
+    if (activeRentals.length > 0) {
+      return alert(`Нельзя удалить клиента "${c.name}". У него ${activeRentals.length} активных аренд. Сначала завершите их.`)
+    }
     const cnt = rentals.filter(r => r.client_id === c.id).length
     const msg = cnt > 0 ? `У клиента ${cnt} аренд. Они сохранятся, но потеряют связь. Удалить?` : `Удалить "${c.name}"?`
     if (!session?.user || !confirm(msg)) return
@@ -721,6 +737,53 @@ export default function RentalCRM() {
     setReturnRental(null); setManualOverdueAmount(''); loadData(session.user.id)
   }
 
+  const handleExtendRental = async () => {
+    if (!extendRental || !session?.user || !newEndTime) return alert('Укажите новую дату')
+    const newEnd = new Date(newEndTime).getTime()
+    const start = new Date(extendRental.start_time).getTime()
+    if (newEnd <= start) return alert('Дата окончания должна быть позже начала')
+
+    const diffMinutes = (newEnd - start) / 60000
+    let durationUnits = 0
+    if (extendRental.tariff_type === 'minute') durationUnits = Math.ceil(diffMinutes)
+    else if (extendRental.tariff_type === 'hour') durationUnits = Math.ceil(diffMinutes / 60)
+    else durationUnits = Math.ceil(diffMinutes / 1440)
+
+    let totalBaseAmount = 0
+    for (const item of extendRental.rental_items) {
+      const product = products.find(p => p.id === item.product_id)
+      if (product && product.tariff) {
+        let baseRate = 0
+        if (extendRental.tariff_type === 'minute') baseRate = product.tariff.price_per_minute || 0
+        else if (extendRental.tariff_type === 'hour') baseRate = product.tariff.price_per_hour || 0
+        else baseRate = product.tariff.price_per_day || 0
+        totalBaseAmount += baseRate * durationUnits * item.quantity
+      }
+    }
+
+    const newTotal = totalBaseAmount + (extendRental.services_amount || 0) - (extendRental.discount_amount || 0) + (extendRental.markup_amount || 0) + (extendRental.overdue_amount || 0)
+
+    const { error } = await supabase.from('rentals').update({
+      end_time: newEndTime,
+      duration_units: durationUnits,
+      base_amount: totalBaseAmount,
+      total_amount: newTotal
+    }).eq('id', extendRental.id)
+
+    if (error) return alert('Ошибка: ' + error.message)
+    setIsExtendModalOpen(false)
+    setExtendRental(null)
+    loadData(session.user.id)
+  }
+
+  const handleMassDelete = async () => {
+    if (selectedRentals.length === 0) return
+    if (!confirm(`Удалить ${selectedRentals.length} аренд?`)) return
+    const { error } = await supabase.from('rentals').delete().in('id', selectedRentals)
+    if (error) alert('Ошибка: ' + error.message)
+    else { setSelectedRentals([]); loadData(session.user.id) }
+  }
+
   const handleSaveSettings = async () => {
     if (!session?.user) return
     setIsSavingSettings(true)
@@ -751,8 +814,7 @@ export default function RentalCRM() {
 
   if (loading) return <div className="min-h-screen bg-gray-50 flex items-center justify-center text-blue-600"><Clock className="animate-spin" size={32} /></div>
   if (!session) return null
-
-  return (
+    return (
     <div className="min-h-screen bg-gray-50 flex font-sans text-gray-900">
       {isMobileMenuOpen && <div className="fixed inset-0 bg-black/50 z-40 md:hidden" onClick={() => setIsMobileMenuOpen(false)}></div>}
 
@@ -810,13 +872,13 @@ export default function RentalCRM() {
           <div className="flex items-center gap-3">
             {!isPro && <button onClick={() => setIsProModalOpen(true)} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-gradient-to-r from-amber-400 to-yellow-500 text-white shadow-sm"><Crown size={14} /> PRO</button>}
             <button 
-  onClick={() => { setActiveTab('orders'); setStatusFilter('overdue'); }} 
-  className="text-gray-400 hover:text-gray-600 relative p-1"
-  title="Просроченные аренды"
->
-  <Bell size={20} />
-  {overdueRentals.length > 0 && <span className="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white"></span>}
-</button>
+              onClick={() => { setActiveTab('orders'); setStatusFilter('overdue'); }} 
+              className="text-gray-400 hover:text-gray-600 relative p-1"
+              title="Просроченные аренды"
+            >
+              <Bell size={20} />
+              {overdueRentals.length > 0 && <span className="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white"></span>}
+            </button>
             <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-500 to-indigo-500 text-white flex items-center justify-center font-bold text-xs shadow-sm shrink-0">{session?.user?.email?.[0].toUpperCase()}</div>
           </div>
         </header>
@@ -1119,11 +1181,30 @@ export default function RentalCRM() {
                     <Download size={18} /> Экспорт аренд в Excel
                   </button>
                 </div>
+
+                {selectedRentals.length > 0 && (
+                  <div className="flex items-center gap-2 bg-blue-50 p-2 rounded-lg border border-blue-200 mb-2">
+                    <span className="text-sm text-blue-700 font-medium">Выбрано: {selectedRentals.length}</span>
+                    <button onClick={handleMassDelete} className="text-red-600 hover:text-red-800 text-xs font-medium bg-white px-2 py-1 rounded border border-red-200">Удалить</button>
+                    <button onClick={() => setSelectedRentals([])} className="text-gray-500 hover:text-gray-700 text-xs">Сбросить</button>
+                  </div>
+                )}
                 
                 <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm whitespace-nowrap">
                       <thead className="bg-gray-50 text-gray-500 border-b border-gray-200"><tr>
+                        <th className="px-2 md:px-4 py-3 w-10">
+                          <input 
+                            type="checkbox" 
+                            onChange={(e) => {
+                              if (e.target.checked) setSelectedRentals(paginatedRentals.map(r => r.id))
+                              else setSelectedRentals([])
+                            }}
+                            checked={selectedRentals.length > 0 && selectedRentals.length === paginatedRentals.length}
+                            className="rounded border-gray-300 text-blue-600"
+                          />
+                        </th>
                         <th className="px-3 md:px-6 py-3 font-medium text-xs md:text-sm">#</th>
                         <th className="hidden md:table-cell px-6 py-3 font-medium text-xs md:text-sm">Даты</th>
                         <th className="px-2 md:px-6 py-3 font-medium text-xs md:text-sm">Статус</th>
@@ -1137,7 +1218,7 @@ export default function RentalCRM() {
                           const isOverdue = getOverdueDetails(rental, now).minutes > 0
                           const hasD = (rental.discount_amount || 0) > 0
                           const hasM = (rental.markup_amount || 0) > 0
-                          const canEdit = rental.status === 'active' || rental.status === 'booked'
+                          const canEdit = true
                           const bundle = rental.bundle_id ? bundles.find(b => b.id === rental.bundle_id) : null
                           const productsList = rental.rental_items?.map(item => {
                             const p = products.find(prod => prod.id === item.product_id)
@@ -1150,6 +1231,17 @@ export default function RentalCRM() {
                           
                           return (
                             <tr key={rental.id} className="hover:bg-gray-50 transition">
+                              <td className="px-2 md:px-4 py-3 md:py-4">
+                                <input 
+                                  type="checkbox" 
+                                  checked={selectedRentals.includes(rental.id)}
+                                  onChange={(e) => {
+                                    if (e.target.checked) setSelectedRentals([...selectedRentals, rental.id])
+                                    else setSelectedRentals(selectedRentals.filter(id => id !== rental.id))
+                                  }}
+                                  className="rounded border-gray-300 text-blue-600"
+                                />
+                              </td>
                               <td className="px-3 md:px-6 py-3 md:py-4 font-bold text-gray-900 text-xs sm:text-sm md:text-base">#{rental.rental_number}</td>
                               <td className="hidden md:table-cell px-6 py-4 text-gray-500"><div className="text-xs">{fmtDateTime(rental.start_time)}</div><div className="text-xs text-gray-400">до {fmtDateTime(rental.end_time)}</div></td>
                               <td className="px-2 md:px-6 py-3 md:py-4">
@@ -1174,6 +1266,15 @@ export default function RentalCRM() {
                                 <div className="flex items-center justify-end gap-0.5 sm:gap-1 flex-wrap">
                                   {canEdit && <button onClick={() => openEditRental(rental)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg" title="Редактировать"><Pencil size={14} /></button>}
                                   {rental.status === 'booked' && <button onClick={() => { if(confirm(`Выдать аренду #${rental.rental_number}?`)) supabase.from('rentals').update({status:'active'}).eq('id',rental.id).then(()=>loadData(session.user.id)) }} className="text-violet-600 hover:text-violet-800 font-medium text-[10px] sm:text-xs bg-violet-50 px-1.5 sm:px-2 py-1.5 rounded-lg whitespace-nowrap">Выдать</button>}
+                                  {rental.status === 'active' && (
+                                    <button 
+                                      onClick={() => { setExtendRental(rental); setNewEndTime(new Date(rental.end_time).toISOString().slice(0, 16)); setIsExtendModalOpen(true) }} 
+                                      className="text-amber-600 hover:text-amber-800 font-medium text-[10px] sm:text-xs bg-amber-50 px-1.5 sm:px-2 py-1.5 rounded-lg whitespace-nowrap"
+                                      title="Продлить аренду"
+                                    >
+                                      Продлить
+                                    </button>
+                                  )}
                                   {rental.status === 'active' && <button onClick={() => { setReturnRental(rental); setManualOverdueAmount('') }} className="text-blue-600 hover:text-blue-800 font-medium text-[10px] sm:text-xs bg-blue-50 px-1.5 sm:px-2 py-1.5 rounded-lg whitespace-nowrap">Принять</button>}
                                   
                                   <a 
@@ -1192,7 +1293,7 @@ export default function RentalCRM() {
                             </tr>
                           )
                         })}
-                        {filteredRentals.length === 0 && <tr><td colSpan={7} className="px-6 py-12 text-center text-gray-500 text-sm">Аренд не найдено</td></tr>}
+                        {filteredRentals.length === 0 && <tr><td colSpan={8} className="px-6 py-12 text-center text-gray-500 text-sm">Аренд не найдено</td></tr>}
                       </tbody>
                     </table>
                   </div>
@@ -1614,7 +1715,7 @@ export default function RentalCRM() {
                   onChange={e => setRentalForm({ ...rentalForm, deposit_note: e.target.value })}
                   className="w-full bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-sm text-gray-900"
                 />
-                <p className="text-xs text-gray-500 mt-1">Не сохраняется в БД. Видно в карточке возврата.</p>
+                <p className="text-xs text-gray-500 mt-1">Сохраняется в БД. Видно в договоре и при возврате.</p>
               </div>
 
               {/* РУЧНОЙ ВВОД СУММЫ */}
@@ -1724,6 +1825,32 @@ export default function RentalCRM() {
             <div className="mb-4"><label className="text-sm font-medium text-gray-700 mb-1 block">Сумма штрафа ({currency})</label><input type="number" step="0.01" value={manualOverdueAmount !== '' ? manualOverdueAmount : getOverdueDetails(returnRental, now).amount.toFixed(2)} onChange={e => setManualOverdueAmount(e.target.value)} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 font-bold" /></div>
             <div className="bg-blue-50 p-3 rounded-lg border border-blue-100 mb-4 flex justify-between items-center gap-2"><span className="text-sm font-medium text-blue-700">Итого:</span><span className="text-base sm:text-lg font-bold text-blue-700 break-words text-right">{fmtMoney(returnRental.base_amount + (returnRental.services_amount || 0) - (returnRental.discount_amount || 0) + (returnRental.markup_amount || 0) + (manualOverdueAmount !== '' ? Number(manualOverdueAmount) : getOverdueDetails(returnRental, now).amount))}</span></div>
             <div className="flex gap-3"><button onClick={() => { setReturnRental(null); setManualOverdueAmount('') }} className="flex-1 py-2.5 bg-white border border-gray-300 rounded-lg text-gray-700 font-medium text-sm">Отмена</button><button onClick={handleCompleteRental} className="flex-1 py-2.5 bg-green-600 rounded-lg text-white font-medium text-sm">Завершить</button></div>
+          </div>
+        </div>
+      )}
+
+      {/* МОДАЛКА: ПРОДЛЕНИЕ */}
+      {isExtendModalOpen && extendRental && (
+        <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50">
+          <div className="bg-white rounded-2xl w-full max-w-md p-4 sm:p-6 shadow-2xl">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-lg font-bold text-gray-900">Продлить аренду #{extendRental.rental_number}</h2>
+              <button onClick={() => setIsExtendModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X size={20}/></button>
+            </div>
+            <div className="bg-gray-50 p-3 rounded-lg mb-4 text-sm">
+              <div className="text-gray-600">Клиент: <span className="text-gray-900 font-medium">{extendRental.customer_name}</span></div>
+              <div className="text-gray-600">Текущая дата: <span className="text-gray-900 font-medium">{fmtDateTime(extendRental.end_time)}</span></div>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="text-sm font-medium text-gray-700 mb-1 block">Новая дата возврата *</label>
+                <input type="datetime-local" value={newEndTime} onChange={e => setNewEndTime(e.target.value)} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900" />
+              </div>
+            </div>
+            <div className="flex gap-3 mt-6">
+              <button onClick={() => setIsExtendModalOpen(false)} className="flex-1 py-2.5 bg-white border border-gray-300 rounded-lg text-gray-700 font-medium text-sm">Отмена</button>
+              <button onClick={handleExtendRental} className="flex-1 py-2.5 bg-amber-500 hover:bg-amber-600 rounded-lg text-white font-medium text-sm">Продлить</button>
+            </div>
           </div>
         </div>
       )}
