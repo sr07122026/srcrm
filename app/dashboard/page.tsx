@@ -93,6 +93,9 @@ export default function RentalCRM() {
   const [activeTab, setActiveTab] = useState<Tab>('orders')
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'overdue' | 'completed' | 'booked'>('all')
+
+  const [showOverdueAlert, setShowOverdueAlert] = useState(false)
 
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -164,7 +167,7 @@ export default function RentalCRM() {
   })
   const [isSavingSettings, setIsSavingSettings] = useState(false)
 
-  useEffect(() => { setSearchQuery(''); setCurrentPage(1) }, [activeTab])
+  useEffect(() => { setSearchQuery(''); setCurrentPage(1); setStatusFilter('all') }, [activeTab])
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -239,7 +242,32 @@ export default function RentalCRM() {
   const discounts = adjustments.filter(a => a.kind === 'discount' && a.is_active)
   const markups = adjustments.filter(a => a.kind === 'markup' && a.is_active)
 
+  const getOverdueDetails = (rental: Rental, currentTime: Date) => {
+    if (rental.status !== 'active') return { minutes: 0, amount: 0 }
+    const end = new Date(rental.end_time).getTime()
+    const diffMinutes = Math.max(0, Math.floor((currentTime.getTime() - end) / 60000))
+    if (diffMinutes <= 5) return { minutes: 0, amount: 0 }
+    let maxPenalty = 0
+    rental.rental_items?.forEach(item => {
+      const product = products.find(p => p.id === item.product_id)
+      let penalty = product?.tariff?.overdue_rate_per_minute || 0
+      if (!penalty && product?.tariff) {
+        const baseRate = rental.tariff_type === 'minute' ? product.tariff.price_per_minute : rental.tariff_type === 'hour' ? product.tariff.price_per_hour : product.tariff.price_per_day
+        const divisor = rental.tariff_type === 'minute' ? 1 : rental.tariff_type === 'hour' ? 60 : 1440
+        penalty = (baseRate || 0) / divisor
+      }
+      if (penalty > maxPenalty) maxPenalty = penalty
+    })
+    return { minutes: diffMinutes, amount: diffMinutes * maxPenalty }
+  }
+
   const filteredRentals = rentals.filter(r => {
+    if (statusFilter !== 'all') {
+      if (statusFilter === 'active' && r.status !== 'active') return false
+      if (statusFilter === 'completed' && r.status !== 'completed') return false
+      if (statusFilter === 'booked' && r.status !== 'booked') return false
+      if (statusFilter === 'overdue' && getOverdueDetails(r, now).minutes <= 0) return false
+    }
     if (!searchQuery) return true
     const q = searchQuery.toLowerCase()
     const hasMatchingProduct = r.rental_items?.some(ri => {
@@ -280,6 +308,18 @@ export default function RentalCRM() {
 
   const totalRevenue = useMemo(() => dailyRevenue.reduce((sum, [, data]) => sum + data.total, 0), [dailyRevenue])
   const avgRevenue = useMemo(() => dailyRevenue.length > 0 ? totalRevenue / dailyRevenue.length : 0, [totalRevenue, dailyRevenue])
+
+  const activeRentals = rentals.filter(r => r.status === 'active' || r.status === 'booked')
+  const overdueRentals = activeRentals.filter(r => getOverdueDetails(r, now).minutes > 0)
+
+  useEffect(() => {
+    if (overdueRentals.length > 0 && !showOverdueAlert) {
+      const timer = setTimeout(() => {
+        setShowOverdueAlert(true)
+      }, 2000)
+      return () => clearTimeout(timer)
+    }
+  }, [overdueRentals, showOverdueAlert])
 
   const openNewProduct = () => { if (atProductLimit) return setIsProModalOpen(true); setEditingProduct(null); setProductForm({ status: 'available' }); setIsProductModalOpen(true) }
   const openEditProduct = (p: Product) => { setEditingProduct(p); setProductForm({ name: p.name, sku: p.sku, total_quantity: p.total_quantity, tariff_id: p.tariff_id, status: p.status || 'available' }); setIsProductModalOpen(true) }
@@ -334,25 +374,6 @@ export default function RentalCRM() {
     setIsRentalModalOpen(true)
   }
 
-  const getOverdueDetails = (rental: Rental, currentTime: Date) => {
-    if (rental.status !== 'active') return { minutes: 0, amount: 0 }
-    const end = new Date(rental.end_time).getTime()
-    const diffMinutes = Math.max(0, Math.floor((currentTime.getTime() - end) / 60000))
-    if (diffMinutes <= 5) return { minutes: 0, amount: 0 }
-    let maxPenalty = 0
-    rental.rental_items?.forEach(item => {
-      const product = products.find(p => p.id === item.product_id)
-      let penalty = product?.tariff?.overdue_rate_per_minute || 0
-      if (!penalty && product?.tariff) {
-        const baseRate = rental.tariff_type === 'minute' ? product.tariff.price_per_minute : rental.tariff_type === 'hour' ? product.tariff.price_per_hour : product.tariff.price_per_day
-        const divisor = rental.tariff_type === 'minute' ? 1 : rental.tariff_type === 'hour' ? 60 : 1440
-        penalty = (baseRate || 0) / divisor
-      }
-      if (penalty > maxPenalty) maxPenalty = penalty
-    })
-    return { minutes: diffMinutes, amount: diffMinutes * maxPenalty }
-  }
-
   const getProductDisplayStatus = (product: Product, currentTime: Date) => {
     if (product.status === 'broken') return { label: 'Сломан', bg: 'bg-red-100', text: 'text-red-700', border: 'border-red-200', Icon: AlertOctagon }
     const nowMs = currentTime.getTime()
@@ -377,8 +398,6 @@ export default function RentalCRM() {
     return adj.kind === 'discount' ? Math.min(adj.value, baseAmount) : adj.value
   }
 
-  const activeRentals = rentals.filter(r => r.status === 'active' || r.status === 'booked')
-  const overdueRentals = activeRentals.filter(r => getOverdueDetails(r, now).minutes > 0)
   const availableProductsForRental = products.filter(p => p.status !== 'broken')
   const brokenProductsCount = products.filter(p => p.status === 'broken').length
 
@@ -790,7 +809,14 @@ export default function RentalCRM() {
           </div>
           <div className="flex items-center gap-3">
             {!isPro && <button onClick={() => setIsProModalOpen(true)} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-gradient-to-r from-amber-400 to-yellow-500 text-white shadow-sm"><Crown size={14} /> PRO</button>}
-            <button className="text-gray-400 hover:text-gray-600 relative"><Bell size={20} />{overdueRentals.length > 0 && <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white"></span>}</button>
+            <button 
+  onClick={() => { setActiveTab('orders'); setStatusFilter('overdue'); }} 
+  className="text-gray-400 hover:text-gray-600 relative p-1"
+  title="Просроченные аренды"
+>
+  <Bell size={20} />
+  {overdueRentals.length > 0 && <span className="absolute top-0 right-0 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white"></span>}
+</button>
             <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-500 to-indigo-500 text-white flex items-center justify-center font-bold text-xs shadow-sm shrink-0">{session?.user?.email?.[0].toUpperCase()}</div>
           </div>
         </header>
@@ -1067,7 +1093,28 @@ export default function RentalCRM() {
             {/* АРЕНДЫ */}
             {activeTab === 'orders' && (
               <div className="space-y-4">
-                <div className="flex justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex gap-2 overflow-x-auto pb-2 -mx-3 px-3 sm:mx-0 sm:px-0 md:flex-wrap md:overflow-visible">
+                    {[
+                      { id: 'all', label: 'Все' },
+                      { id: 'active', label: 'В работе' },
+                      { id: 'overdue', label: 'Просроченные' },
+                      { id: 'booked', label: 'Брони' },
+                      { id: 'completed', label: 'Завершенные' }
+                    ].map(f => (
+                      <button
+                        key={f.id}
+                        onClick={() => setStatusFilter(f.id as any)}
+                        className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition ${
+                          statusFilter === f.id 
+                            ? 'bg-blue-600 text-white shadow-sm' 
+                            : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
                   <button onClick={handleExportRentals} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-sm font-medium hover:bg-emerald-100 transition shadow-sm">
                     <Download size={18} /> Экспорт аренд в Excel
                   </button>
@@ -1723,6 +1770,24 @@ export default function RentalCRM() {
           if (full) { openEditRental(full); setIsCalendarOpen(false) }
         }}
       />
+
+      {/* ВСПЛЫВАЮЩЕЕ ОКНО О ПРОСРОЧКАХ */}
+      {showOverdueAlert && overdueRentals.length > 0 && (
+        <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-[60]">
+          <div className="bg-white rounded-2xl w-full max-w-md p-5 sm:p-8 shadow-2xl text-center relative overflow-hidden max-h-[92vh] overflow-y-auto">
+            <div className="w-14 h-14 sm:w-16 sm:h-16 bg-red-100 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4"><AlertTriangle size={28} /></div>
+            <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-2">Есть просроченные аренды!</h2>
+            <p className="text-sm text-gray-500 mb-6">У вас {overdueRentals.length} шт. просроченных возвратов. Свяжитесь с клиентами.</p>
+            <button 
+              onClick={() => { setShowOverdueAlert(false); setActiveTab('orders'); setStatusFilter('overdue'); }} 
+              className="w-full py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-medium shadow-lg mb-3 text-sm"
+            >
+              Перейти к просрочкам
+            </button>
+            <button onClick={() => setShowOverdueAlert(false)} className="w-full py-3 bg-white border border-gray-200 text-gray-600 rounded-xl font-medium text-sm">Позже</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
