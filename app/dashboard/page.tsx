@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import {
   Box, Plus, Clock, AlertTriangle, Play, LogOut, Menu, X, Bell, ChevronRight, CheckCircle2, FileText, Tag, 
   Crown, Calendar as CalendarIcon, Percent, Trash2, Ticket, TrendingUp, Pencil, AlertOctagon, Settings as SettingsIcon, 
-  Save, Search, Users, Phone, Send, ShoppingBag, Package, Layers, Briefcase, BarChart3, Wallet, Coins, MapPin, Download
+  Save, Search, Users, Phone, Send, ShoppingBag, Package, Layers, Briefcase, BarChart3, Wallet, Coins, MapPin, Download, Printer
 } from 'lucide-react'
 import RentCalendarDrawer from './RentCalendarDrawer'
 import { useNowSec } from './useNow'
@@ -31,7 +31,10 @@ const TAB_LABELS: Record<Tab, string> = {
   locations: 'Точки проката', staff: 'Сотрудники', settings: 'Настройки',
 }
 
-interface Profile { id: string; email: string; plan: string; currency: Currency; timezone: string; full_name: string | null; phone: string | null }
+interface Profile { 
+  id: string; email: string; plan: string; currency: Currency; timezone: string; full_name: string | null; phone: string | null;
+  company_name?: string | null; unp?: string | null; legal_address?: string | null; bank_account?: string | null; bank_name?: string | null;
+}
 interface Client { id: string; name: string; phone: string | null; telegram: string | null; notes: string | null }
 interface Tariff { id: string; name: string; price_per_minute: number | null; price_per_hour: number | null; price_per_day: number | null; overdue_rate_per_minute: number | null }
 interface TariffPackage { id: string; tariff_id: string; type: 'hour' | 'day'; duration: number; price: number }
@@ -55,6 +58,7 @@ interface Rental {
   duration_units: number; base_amount: number; services_amount?: number;
   discount_amount: number; markup_amount: number; overdue_amount: number; total_amount: number; 
   rental_items: RentalItem[]; rental_services?: RentalService[];
+  deposit_note?: string;
 }
 
 const PLAN_LIMITS = {
@@ -150,7 +154,14 @@ export default function RentalCRM() {
 
   const [manualTotal, setManualTotal] = useState<string>('')
   const [manualOverdueAmount, setManualOverdueAmount] = useState<string>('')
-  const [settingsForm, setSettingsForm] = useState<{ currency: Currency; timezone: string; full_name: string; phone: string }>({ currency: 'BYN', timezone: 'Europe/Minsk', full_name: '', phone: '' })
+  
+  const [settingsForm, setSettingsForm] = useState<{ 
+    currency: Currency; timezone: string; full_name: string; phone: string;
+    company_name: string; unp: string; legal_address: string; bank_account: string; bank_name: string;
+  }>({ 
+    currency: 'BYN', timezone: 'Europe/Minsk', full_name: '', phone: '',
+    company_name: '', unp: '', legal_address: '', bank_account: '', bank_name: ''
+  })
   const [isSavingSettings, setIsSavingSettings] = useState(false)
 
   useEffect(() => { setSearchQuery(''); setCurrentPage(1) }, [activeTab])
@@ -185,7 +196,17 @@ export default function RentalCRM() {
     ])
     if (pRes.data) {
       setProfile(pRes.data)
-      setSettingsForm({ currency: (pRes.data.currency || 'BYN') as Currency, timezone: pRes.data.timezone || 'Europe/Minsk', full_name: pRes.data.full_name || '', phone: pRes.data.phone || '' })
+      setSettingsForm({ 
+        currency: (pRes.data.currency || 'BYN') as Currency, 
+        timezone: pRes.data.timezone || 'Europe/Minsk', 
+        full_name: pRes.data.full_name || '', 
+        phone: pRes.data.phone || '',
+        company_name: pRes.data.company_name || '',
+        unp: pRes.data.unp || '',
+        legal_address: pRes.data.legal_address || '',
+        bank_account: pRes.data.bank_account || '',
+        bank_name: pRes.data.bank_name || ''
+      })
     }
     if (tRes.data) setTariffs(tRes.data)
     if (tpRes.data) setTariffPackages(tpRes.data as TariffPackage[])
@@ -307,7 +328,7 @@ export default function RentalCRM() {
       start_time: new Date(r.start_time).toISOString().slice(0, 16), end_time: new Date(r.end_time).toISOString().slice(0, 16),
       tariff_type: r.tariff_type, items: formItems.length > 0 ? formItems : [{ product_id: '', quantity: 1 }],
       appliedServices: formServices.length > 0 ? formServices : [{ service_id: '', quantity: 1 }],
-      discount_id: (r as any).discount_id || '', markup_id: (r as any).markup_id || '', deposit_note: '',
+      discount_id: (r as any).discount_id || '', markup_id: (r as any).markup_id || '', deposit_note: r.deposit_note || '',
     })
     setManualTotal('')
     setIsRentalModalOpen(true)
@@ -633,6 +654,7 @@ export default function RentalCRM() {
       base_amount: totalBaseAmount, services_amount: totalServicesAmount,
       discount_id: selectedDiscount?.id || null, discount_amount: discountAmount, markup_id: selectedMarkup?.id || null, markup_amount: markupAmount, total_amount: finalTotal,
       bundle_id: bundleIdForSave, bundle_quantity: bundleQtyForSave,
+      deposit_note: rentalForm.deposit_note || null,
     }
     
     let rentalId: string | null = null
@@ -683,7 +705,17 @@ export default function RentalCRM() {
   const handleSaveSettings = async () => {
     if (!session?.user) return
     setIsSavingSettings(true)
-    const { data, error } = await supabase.from('profiles').update({ currency: settingsForm.currency, timezone: settingsForm.timezone, full_name: settingsForm.full_name.trim(), phone: settingsForm.phone.trim() || null }).eq('id', session.user.id).select()
+    const { data, error } = await supabase.from('profiles').update({ 
+      currency: settingsForm.currency, 
+      timezone: settingsForm.timezone, 
+      full_name: settingsForm.full_name.trim(), 
+      phone: settingsForm.phone.trim() || null,
+      company_name: settingsForm.company_name.trim() || null,
+      unp: settingsForm.unp.trim() || null,
+      legal_address: settingsForm.legal_address.trim() || null,
+      bank_account: settingsForm.bank_account.trim() || null,
+      bank_name: settingsForm.bank_name.trim() || null,
+    }).eq('id', session.user.id).select()
     if (error) alert('Ошибка: ' + error.message)
     else if (!data || data.length === 0) alert('Не удалось сохранить (RLS).')
     else { await loadData(session.user.id); alert('Настройки сохранены ✓') }
@@ -784,7 +816,19 @@ export default function RentalCRM() {
                     <div><label className="block text-sm font-medium text-gray-700 mb-1">Телефон</label><input type="tel" value={settingsForm.phone} onChange={e => setSettingsForm({ ...settingsForm, phone: e.target.value })} placeholder="+375 (29) 123-45-67" className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-900" /></div>
                     <div><label className="block text-sm font-medium text-gray-700 mb-1">Валюта</label><select value={settingsForm.currency} onChange={e => setSettingsForm({ ...settingsForm, currency: e.target.value as Currency })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-900">{CURRENCIES.map(c => <option key={c.value} value={c.value}>{c.label} ({c.symbol})</option>)}</select></div>
                     <div><label className="block text-sm font-medium text-gray-700 mb-1">Часовой пояс</label><select value={settingsForm.timezone} onChange={e => setSettingsForm({ ...settingsForm, timezone: e.target.value })} className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-900">{TIMEZONES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
-                    <button onClick={handleSaveSettings} disabled={isSavingSettings} className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl font-medium text-sm"><Save size={16} />{isSavingSettings ? 'Сохранение...' : 'Сохранить настройки'}</button>
+                    
+                    <div className="border-t border-gray-100 pt-4 mt-4">
+                      <h3 className="text-sm font-bold text-gray-900 mb-3">Реквизиты компании (для договора)</h3>
+                      <div className="space-y-3">
+                        <div><label className="block text-sm font-medium text-gray-700 mb-1">Название компании</label><input type="text" value={settingsForm.company_name} onChange={e => setSettingsForm({ ...settingsForm, company_name: e.target.value })} placeholder="ООО ПрокатPRO" className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-900" /></div>
+                        <div><label className="block text-sm font-medium text-gray-700 mb-1">УНП / ИНН</label><input type="text" value={settingsForm.unp} onChange={e => setSettingsForm({ ...settingsForm, unp: e.target.value })} placeholder="123456789" className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-900" /></div>
+                        <div><label className="block text-sm font-medium text-gray-700 mb-1">Юридический адрес</label><input type="text" value={settingsForm.legal_address} onChange={e => setSettingsForm({ ...settingsForm, legal_address: e.target.value })} placeholder="г. Минск, ул. Ленина, д. 1" className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-900" /></div>
+                        <div><label className="block text-sm font-medium text-gray-700 mb-1">Расчетный счет</label><input type="text" value={settingsForm.bank_account} onChange={e => setSettingsForm({ ...settingsForm, bank_account: e.target.value })} placeholder="BY00 XXXX 0000 0000 0000 0000" className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-900" /></div>
+                        <div><label className="block text-sm font-medium text-gray-700 mb-1">Банк</label><input type="text" value={settingsForm.bank_name} onChange={e => setSettingsForm({ ...settingsForm, bank_name: e.target.value })} placeholder="ОАО Приорбанк" className="w-full bg-white border border-gray-300 rounded-lg px-3 py-2.5 text-sm text-gray-900" /></div>
+                      </div>
+                    </div>
+
+                    <button onClick={handleSaveSettings} disabled={isSavingSettings} className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl font-medium text-sm mt-4"><Save size={16} />{isSavingSettings ? 'Сохранение...' : 'Сохранить настройки'}</button>
                   </div>
                 </div>
                 <div className="bg-white border border-red-200 rounded-2xl p-4 sm:p-6 shadow-sm">
@@ -1081,10 +1125,21 @@ export default function RentalCRM() {
                               <td className="px-2 md:px-6 py-3 md:py-4"><div className="font-bold text-gray-900 text-xs sm:text-sm md:text-base">{fmtMoney(rental.total_amount)}</div>{hasD && <div className="text-[10px] sm:text-xs text-emerald-600 font-medium">−{fmtMoney(rental.discount_amount)}</div>}{hasM && <div className="text-[10px] sm:text-xs text-orange-600 font-medium">+{fmtMoney(rental.markup_amount)}</div>}</td>
                               <td className="px-2 md:px-6 py-3 md:py-4">
                                 <div className="flex items-center justify-end gap-0.5 sm:gap-1 flex-wrap">
-                                  {canEdit && <button onClick={() => openEditRental(rental)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"><Pencil size={14} /></button>}
+                                  {canEdit && <button onClick={() => openEditRental(rental)} className="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg" title="Редактировать"><Pencil size={14} /></button>}
                                   {rental.status === 'booked' && <button onClick={() => { if(confirm(`Выдать аренду #${rental.rental_number}?`)) supabase.from('rentals').update({status:'active'}).eq('id',rental.id).then(()=>loadData(session.user.id)) }} className="text-violet-600 hover:text-violet-800 font-medium text-[10px] sm:text-xs bg-violet-50 px-1.5 sm:px-2 py-1.5 rounded-lg whitespace-nowrap">Выдать</button>}
                                   {rental.status === 'active' && <button onClick={() => { setReturnRental(rental); setManualOverdueAmount('') }} className="text-blue-600 hover:text-blue-800 font-medium text-[10px] sm:text-xs bg-blue-50 px-1.5 sm:px-2 py-1.5 rounded-lg whitespace-nowrap">Принять</button>}
-                                  <button onClick={() => handleDeleteRental(rental)} className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"><Trash2 size={14} /></button>
+                                  
+                                  <a 
+                                    href={`/dashboard/print?id=${rental.id}`} 
+                                    target="_blank" 
+                                    rel="noreferrer"
+                                    title="Печать договора"
+                                    className="p-1.5 text-gray-400 hover:text-gray-900 hover:bg-gray-100 rounded-lg"
+                                  >
+                                    <Printer size={14} />
+                                  </a>
+                                  
+                                  <button onClick={() => handleDeleteRental(rental)} className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg" title="Удалить"><Trash2 size={14} /></button>
                                 </div>
                               </td>
                             </tr>
