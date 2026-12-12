@@ -637,17 +637,26 @@ export default function RentalCRM() {
     
     let rentalId: string | null = null
     if (editingRental) {
-      await supabase.from('rentals').update(payload).eq('id', editingRental.id); rentalId = editingRental.id
+      const { error } = await supabase.from('rentals').update(payload).eq('id', editingRental.id)
+      if (error) return alert('Ошибка БД: ' + error.message)
+      rentalId = editingRental.id
       await supabase.from('rental_items').delete().eq('rental_id', editingRental.id)
       await supabase.from('rental_services').delete().eq('rental_id', editingRental.id)
     } else {
-      const { data } = await supabase.from('rentals').insert({ ...payload, user_id: session.user.id, status: 'active' }).select().single()
+      const { data, error } = await supabase.from('rentals').insert({ ...payload, user_id: session.user.id, status: 'active' }).select().single()
+      if (error) return alert('ОШИБКА БД: ' + error.message)
       rentalId = data?.id || null
     }
     
     if (rentalId) {
-      if (itemsPayload.length > 0) await supabase.from('rental_items').insert(itemsPayload.map(p => ({ ...p, rental_id: rentalId })))
-      if (servicesPayload.length > 0) await supabase.from('rental_services').insert(servicesPayload.map(s => ({ ...s, rental_id: rentalId })))
+      if (itemsPayload.length > 0) {
+        const { error } = await supabase.from('rental_items').insert(itemsPayload.map(p => ({ ...p, rental_id: rentalId })))
+        if (error) return alert('Ошибка позиций: ' + error.message)
+      }
+      if (servicesPayload.length > 0) {
+        const { error } = await supabase.from('rental_services').insert(servicesPayload.map(s => ({ ...s, rental_id: rentalId })))
+        if (error) return alert('Ошибка услуг: ' + error.message)
+      }
       setIsRentalModalOpen(false); setEditingRental(null); loadData(session.user.id)
     }
   }
