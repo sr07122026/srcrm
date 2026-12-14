@@ -34,6 +34,8 @@ const TAB_LABELS: Record<Tab, string> = {
 interface Profile { 
   id: string; email: string; plan: string; currency: Currency; timezone: string; full_name: string | null; phone: string | null;
   company_name?: string | null; unp?: string | null; legal_address?: string | null; bank_account?: string | null; bank_name?: string | null;
+  plan_expires_at?: string | null;
+  custom_locations_limit?: number | null; custom_staff_limit?: number | null; custom_clients_limit?: number | null; custom_products_limit?: number | null;
 }
 interface Client { id: string; name: string; phone: string | null; telegram: string | null; notes: string | null }
 interface Tariff { id: string; name: string; price_per_minute: number | null; price_per_hour: number | null; price_per_day: number | null; overdue_rate_per_minute: number | null; min_duration: number | null }
@@ -192,9 +194,7 @@ export default function RentalCRM() {
   // Автообновление
   useEffect(() => {
     if (!session?.user) return
-    const interval = setInterval(() => {
-      loadData(session.user.id)
-    }, 30000)
+    const interval = setInterval(() => { loadData(session.user.id) }, 30000)
     return () => clearInterval(interval)
   }, [session])
 
@@ -216,17 +216,7 @@ export default function RentalCRM() {
     ])
     if (pRes.data) {
       setProfile(pRes.data)
-      setSettingsForm({ 
-        currency: (pRes.data.currency || 'BYN') as Currency, 
-        timezone: pRes.data.timezone || 'Europe/Minsk', 
-        full_name: pRes.data.full_name || '', 
-        phone: pRes.data.phone || '',
-        company_name: pRes.data.company_name || '',
-        unp: pRes.data.unp || '',
-        legal_address: pRes.data.legal_address || '',
-        bank_account: pRes.data.bank_account || '',
-        bank_name: pRes.data.bank_name || ''
-      })
+      setSettingsForm({ currency: (pRes.data.currency || 'BYN') as Currency, timezone: pRes.data.timezone || 'Europe/Minsk', full_name: pRes.data.full_name || '', phone: pRes.data.phone || '', company_name: pRes.data.company_name || '', unp: pRes.data.unp || '', legal_address: pRes.data.legal_address || '', bank_account: pRes.data.bank_account || '', bank_name: pRes.data.bank_name || '' })
     }
     if (tRes.data) setTariffs(tRes.data)
     if (tpRes.data) setTariffPackages(tpRes.data as TariffPackage[])
@@ -237,7 +227,6 @@ export default function RentalCRM() {
     if (cRes.data) setClients(cRes.data as Client[])
     if (bRes.data) setBundles(bRes.data as Bundle[])
     if (biRes.data) setBundleItems(biRes.data as BundleItem[])
-    
     if (locRes.error) setLocationsAvailable(false)
     else if (locRes.data) { setLocationsAvailable(true); setLocations(locRes.data as Location[]) }
     if (stfRes.error) setStaffAvailable(false)
@@ -252,7 +241,23 @@ export default function RentalCRM() {
   const fmtDateOnly = (d: string) => new Date(d).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: tz })
 
   const isPro = profile?.plan === 'pro'
-  const planLimits = isPro ? PLAN_LIMITS.pro : PLAN_LIMITS.free
+  const baseLimits = isPro ? PLAN_LIMITS.pro : PLAN_LIMITS.free
+  const planLimits = {
+    locations: profile?.custom_locations_limit || baseLimits.locations,
+    staff: profile?.custom_staff_limit || baseLimits.staff,
+    clients: profile?.custom_clients_limit || baseLimits.clients,
+    products: profile?.custom_products_limit || baseLimits.products,
+    name: baseLimits.name,
+    price: baseLimits.price
+  }
+
+  // Вычисляем, сколько дней осталось до конца подписки
+  const daysUntilExpiry = profile?.plan_expires_at 
+    ? Math.ceil((new Date(profile.plan_expires_at).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+    : null
+  const isExpiringSoon = isPro && daysUntilExpiry !== null && daysUntilExpiry <= 7 && daysUntilExpiry >= 0
+  const isExpired = isPro && daysUntilExpiry !== null && daysUntilExpiry < 0
+
   const totalProductQty = products.reduce((s, p) => s + (p.total_quantity || 0), 0)
   const atProductLimit = !isPro && totalProductQty >= planLimits.products
   const atClientLimit = !isPro && clients.length >= planLimits.clients
@@ -344,9 +349,7 @@ export default function RentalCRM() {
 
   useEffect(() => {
     if (overdueRentals.length > 0 && !showOverdueAlert) {
-      const timer = setTimeout(() => {
-        setShowOverdueAlert(true)
-      }, 2000)
+      const timer = setTimeout(() => { setShowOverdueAlert(true) }, 2000)
       return () => clearTimeout(timer)
     }
   }, [overdueRentals, showOverdueAlert])
@@ -910,6 +913,18 @@ export default function RentalCRM() {
             <span className="ml-2">{TAB_LABELS[activeTab]}</span>
           </div>
           <div className="flex items-center gap-3">
+            {isExpiringSoon && (
+              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                <Clock size={14} /> Тариф истекает через {daysUntilExpiry} дн.
+                <button onClick={() => setIsProModalOpen(true)} className="ml-1 underline hover:text-amber-900">Продлить</button>
+              </div>
+            )}
+            {isExpired && (
+              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-red-50 text-red-700 border border-red-200 animate-pulse">
+                <AlertTriangle size={14} /> Подписка истекла!
+                <button onClick={() => setIsProModalOpen(true)} className="ml-1 underline hover:text-red-900">Продлить</button>
+              </div>
+            )}
             {todayReturns.length > 0 && (
               <div className="hidden sm:flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 px-2 py-1 rounded-full border border-amber-200">
                 <Clock size={12} /> Сегодня вернуть: {todayReturns.length}
@@ -1156,7 +1171,7 @@ export default function RentalCRM() {
                 {locationsAvailable && (
                   <>
                     <div className="flex justify-end">
-                      <button onClick={() => { const name = prompt('Название точки?'); if (!name || !session?.user) return; supabase.from('locations').insert({ name, user_id: session.user.id }).then(() => loadData(session.user.id)) }} className="flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium"><Plus size={16}/> Добавить точку</button>
+                      <button onClick={() => { if (!isPro && locations.length >= planLimits.locations) return setIsProModalOpen(true); const name = prompt('Название точки?'); if (!name || !session?.user) return; supabase.from('locations').insert({ name, user_id: session.user.id }).then(() => loadData(session.user.id)) }} className="flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium"><Plus size={16}/> Добавить точку</button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                       {locations.map(loc => (
@@ -1180,7 +1195,7 @@ export default function RentalCRM() {
                 {staffAvailable && (
                   <>
                     <div className="flex justify-end">
-                      <button onClick={() => { const name = prompt('Имя сотрудника?'); if (!name || !session?.user) return; supabase.from('staff').insert({ name, user_id: session.user.id }).then(() => loadData(session.user.id)) }} className="flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium"><Plus size={16}/> Добавить сотрудника</button>
+                      <button onClick={() => { if (!isPro && staff.length >= planLimits.staff) return setIsProModalOpen(true); const name = prompt('Имя сотрудника?'); if (!name || !session?.user) return; supabase.from('staff').insert({ name, user_id: session.user.id }).then(() => loadData(session.user.id)) }} className="flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-medium"><Plus size={16}/> Добавить сотрудника</button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                       {staff.map(s => (
@@ -1930,11 +1945,42 @@ export default function RentalCRM() {
           <div className="bg-white rounded-3xl w-full max-w-md p-5 sm:p-8 shadow-2xl text-center relative overflow-hidden max-h-[92vh] overflow-y-auto">
             <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-amber-400 to-yellow-500"></div>
             <div className="w-14 h-14 sm:w-16 sm:h-16 bg-amber-100 text-amber-500 rounded-full flex items-center justify-center mx-auto mb-4"><Crown size={28} /></div>
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-2">Достигнут лимит тарифа</h2>
-            <p className="text-sm text-gray-500 mb-6">Вы исчерпали лимиты тарифа «{planLimits.name}». Перейдите на Про, чтобы продолжить.</p>
-            <div className="bg-gray-50 rounded-2xl p-4 text-left space-y-3 mb-6 border border-gray-100"><div className="flex items-center gap-2 text-sm text-gray-700"><CheckCircle2 size={16} className="text-green-500 shrink-0"/> Неограниченный инвентарь</div><div className="flex items-center gap-2 text-sm text-gray-700"><CheckCircle2 size={16} className="text-green-500 shrink-0"/> Приоритетная поддержка</div><div className="flex items-center gap-2 text-sm text-gray-700"><CheckCircle2 size={16} className="text-green-500 shrink-0"/> Все функции без ограничений</div></div>
+            
+            {isExpiringSoon && (
+              <div className="bg-amber-50 border border-amber-200 p-3 rounded-lg mb-4 text-sm text-amber-800">
+                Ваш тариф истекает через <strong>{daysUntilExpiry} дн.</strong> Продлите подписку, чтобы не потерять доступ.
+              </div>
+            )}
+            {isExpired && (
+              <div className="bg-red-50 border border-red-200 p-3 rounded-lg mb-4 text-sm text-red-800">
+                Ваша подписка истекла. Продлите тариф, чтобы восстановить доступ.
+              </div>
+            )}
+            
+            <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-2">Ваш тариф: {planLimits.name}</h2>
+            
+            <div className="bg-gray-50 rounded-2xl p-4 text-left space-y-3 mb-6 border border-gray-100">
+              <div>
+                <div className="flex justify-between text-sm mb-1"><span className="text-gray-600">Позиции</span><span className="font-bold">{totalProductQty} / {planLimits.products}</span></div>
+                <div className="w-full bg-gray-200 rounded-full h-2"><div className="bg-blue-600 h-2 rounded-full" style={{ width: `${Math.min(100, (totalProductQty / planLimits.products) * 100)}%` }}></div></div>
+              </div>
+              <div>
+                <div className="flex justify-between text-sm mb-1"><span className="text-gray-600">Клиенты</span><span className="font-bold">{clients.length} / {planLimits.clients}</span></div>
+                <div className="w-full bg-gray-200 rounded-full h-2"><div className="bg-emerald-600 h-2 rounded-full" style={{ width: `${Math.min(100, (clients.length / planLimits.clients) * 100)}%` }}></div></div>
+              </div>
+              <div>
+                <div className="flex justify-between text-sm mb-1"><span className="text-gray-600">Точки проката</span><span className="font-bold">{locations.length} / {planLimits.locations}</span></div>
+                <div className="w-full bg-gray-200 rounded-full h-2"><div className="bg-purple-600 h-2 rounded-full" style={{ width: `${Math.min(100, (locations.length / planLimits.locations) * 100)}%` }}></div></div>
+              </div>
+              <div>
+                <div className="flex justify-between text-sm mb-1"><span className="text-gray-600">Сотрудники</span><span className="font-bold">{staff.length} / {planLimits.staff}</span></div>
+                <div className="w-full bg-gray-200 rounded-full h-2"><div className="bg-orange-600 h-2 rounded-full" style={{ width: `${Math.min(100, (staff.length / planLimits.staff) * 100)}%` }}></div></div>
+              </div>
+            </div>
+
             <div className="text-2xl sm:text-3xl font-bold text-gray-900 mb-6">40 {currency} <span className="text-sm font-normal text-gray-500">/ мес</span></div>
-            <button onClick={() => alert('Свяжитесь с нами для подключения тарифа Про')} className="w-full py-3 bg-gradient-to-r from-amber-400 to-yellow-500 text-white rounded-xl font-medium shadow-lg shadow-amber-500/30 mb-3 text-sm">Подключить Про</button>
+            
+            <button onClick={() => alert('Свяжитесь с нами для подключения тарифа Про: romantut1988@mail.ru')} className="w-full py-3 bg-gradient-to-r from-amber-400 to-yellow-500 text-white rounded-xl font-medium shadow-lg shadow-amber-500/30 mb-3 text-sm">Подключить Про</button>
             <button onClick={() => setIsProModalOpen(false)} className="w-full py-3 bg-white border border-gray-200 text-gray-600 rounded-xl font-medium text-sm">Позже</button>
           </div>
         </div>
